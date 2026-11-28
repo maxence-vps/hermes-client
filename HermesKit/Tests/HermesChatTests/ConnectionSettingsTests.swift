@@ -19,34 +19,28 @@ struct ConnectionSettingsTests {
         #expect(ConnectionSettings.parseBaseURL("https://") == nil)
     }
 
-    @Test("settings are valid only with an http or https URL and a non-blank model")
+    @Test("settings are valid only with an http or https URL")
     func validity() {
         #expect(ConnectionSettings(baseURLString: "https://hermes.example.test").isValid)
-        #expect(ConnectionSettings(baseURLString: "https://hermes.example.test", model: "opus").isValid)
-        #expect(!ConnectionSettings(baseURLString: "https://hermes.example.test", model: "  ").isValid)
         #expect(!ConnectionSettings(baseURLString: "nope").isValid)
     }
 
-    @Test("the model choice is trimmed, drops a blank provider, and defaults to hermes-agent")
-    func modelChoice() {
-        let url = "https://hermes.example.test"
-        #expect(
-            ConnectionSettings(baseURLString: url, model: " opus ", provider: " anthropic ").modelChoice
-                == ModelChoice(model: "opus", provider: "anthropic"))
-        #expect(ConnectionSettings(baseURLString: url, model: "opus", provider: " ").modelChoice == ModelChoice(model: "opus"))
-        #expect(ConnectionSettings(baseURLString: url).modelChoice == ModelChoice.instanceDefault)
-    }
-
-    @Test("settings saved without a model by an older version load with hermes-agent")
-    func loadsSettingsWithoutModel() throws {
+    @Test("a model and provider saved by an older version are ignored, and dropped on the next save")
+    func ignoresLegacyModel() throws {
         let suite = "test.connection.legacy.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        defaults.set(Data(#"{"baseURLString":"https://hermes.example.test"}"#.utf8), forKey: "connectionSettings")
+        let legacy = #"{"baseURLString":"https://hermes.example.test","model":"opus","provider":"anthropic","sidecarURLString":"/sidecar"}"#
+        defaults.set(Data(legacy.utf8), forKey: "connectionSettings")
+        let storage = UserDefaultsSettingsStorage(defaults: defaults)
 
-        let loaded = UserDefaultsSettingsStorage(defaults: defaults).load()
+        let loaded = try #require(storage.load())
+        #expect(loaded == ConnectionSettings(baseURLString: "https://hermes.example.test", sidecarURLString: "/sidecar"))
 
-        #expect(loaded == ConnectionSettings(baseURLString: "https://hermes.example.test", model: "hermes-agent"))
+        storage.save(loaded)
+        let saved = try #require(defaults.data(forKey: "connectionSettings"))
+        let object = try #require(try JSONSerialization.jsonObject(with: saved) as? [String: Any])
+        #expect(Set(object.keys) == ["baseURLString", "sidecarURLString"])
     }
 
     @Test("the storage round-trips settings and returns nil when empty")
@@ -57,7 +51,7 @@ struct ConnectionSettingsTests {
         let storage = UserDefaultsSettingsStorage(defaults: defaults)
 
         #expect(storage.load() == nil)
-        let settings = ConnectionSettings(baseURLString: "https://hermes.example.test", model: "opus", provider: "anthropic")
+        let settings = ConnectionSettings(baseURLString: "https://hermes.example.test")
         storage.save(settings)
         #expect(storage.load() == settings)
     }
@@ -103,7 +97,7 @@ struct ConnectionSettingsTests {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(
-            Data(#"{"baseURLString":"https://hermes.example.test","model":"opus"}"#.utf8), forKey: "connectionSettings")
+            Data(#"{"baseURLString":"https://hermes.example.test"}"#.utf8), forKey: "connectionSettings")
         let storage = UserDefaultsSettingsStorage(defaults: defaults)
 
         #expect(storage.load()?.sidecarURLString == nil)

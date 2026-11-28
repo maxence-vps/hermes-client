@@ -5,7 +5,7 @@ import HermesAPI
 
 /// The session management calls most fakes do not need. A fake that needs one defines it.
 extension SessionListing {
-    func createSession(model: String?, provider: String?) async throws -> RemoteSession {
+    func createSession() async throws -> RemoteSession {
         throw HermesAPIError.notFound
     }
 
@@ -25,13 +25,8 @@ extension SessionListing {
 /// An instance that keeps its sessions in memory: creates, lists, renames and deletes them, and answers
 /// each message with a scripted reply. Records the calls it receives.
 actor FakeInstance: SessionListing {
-    struct Created: Equatable {
-        let model: String?
-        let provider: String?
-    }
-
     private(set) var sessions: [RemoteSession]
-    private(set) var created: [Created] = []
+    private(set) var created: [String] = []
     private(set) var renamed: [String] = []
     private(set) var deleted: [String] = []
     private(set) var listCount = 0
@@ -104,9 +99,9 @@ actor FakeInstance: SessionListing {
         return fork
     }
 
-    func createSession(model: String?, provider: String?) async throws -> RemoteSession {
-        created.append(Created(model: model, provider: provider))
-        let session = RemoteSession(id: "api_\(nextID)", source: "api_server", model: model)
+    func createSession() async throws -> RemoteSession {
+        let session = RemoteSession(id: "api_\(nextID)", source: "api_server")
+        created.append(session.id)
         nextID += 1
         sessions.insert(session, at: 0)
         return session
@@ -116,7 +111,7 @@ actor FakeInstance: SessionListing {
         guard let index = sessions.firstIndex(where: { $0.id == sessionID }) else { throw HermesAPIError.notFound }
         renamed.append(title)
         let session = sessions[index]
-        sessions[index] = RemoteSession(id: session.id, title: title, source: session.source, model: session.model)
+        sessions[index] = RemoteSession(id: session.id, title: title, source: session.source)
         return sessions[index]
     }
 

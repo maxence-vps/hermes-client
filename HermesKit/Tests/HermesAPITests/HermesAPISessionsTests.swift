@@ -162,7 +162,6 @@ struct HermesAPISessionsTests {
         #expect(first.lastActive == Date(timeIntervalSince1970: 1_795_161_000.5))
         #expect(first.pinned)
         #expect(first.source == "api_server")
-        #expect(first.model == "hermes-test-model")
         #expect(first.acceptsAPIMessages)
 
         let second = page.sessions[1]
@@ -171,7 +170,6 @@ struct HermesAPISessionsTests {
         #expect(second.lastActive == nil)
         #expect(!second.pinned)
         #expect(second.source == "local")
-        #expect(second.model == nil)
         #expect(!second.acceptsAPIMessages)
     }
 
@@ -293,33 +291,19 @@ struct HermesAPISessionsTests {
     "model":"claude-opus","title":null,"pinned":false,"archived":false,"has_model_config":true}}
     """#.utf8)
 
-    @Test("a new session is an authenticated POST to /api/sessions that locks the model and its provider")
+    @Test("a new session is an authenticated POST of an empty object to /api/sessions")
     func createRequest() async throws {
         SessionsURLProtocol.responder = { _ in SessionsReply(status: 201, body: Self.createdSession) }
 
-        let session = try await makeClient().createSession(model: "claude-opus", provider: "anthropic")
+        let session = try await makeClient().createSession()
 
         let request = try #require(SessionsURLProtocol.requests.first)
         #expect(request.httpMethod == "POST")
         #expect(request.url?.absoluteString == "https://hermes.example.test/api/sessions")
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer test-key-123")
         #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
-        let body = try #require(
-            try JSONSerialization.jsonObject(with: SessionsURLProtocol.bodies.first ?? Data()) as? [String: Any]
-        )
-        #expect(body as NSDictionary == [
-            "model": "claude-opus", "provider": "anthropic", "require_model_lock": true,
-        ] as NSDictionary)
-        #expect(session == RemoteSession(id: "api_1795200000_ab12cd34", source: "api_server", model: "claude-opus"))
-    }
-
-    @Test("a new session without a model sends an empty body: the instance picks its model")
-    func createWithoutModel() async throws {
-        SessionsURLProtocol.responder = { _ in SessionsReply(status: 201, body: Self.createdSession) }
-
-        _ = try await makeClient().createSession()
-
         #expect(SessionsURLProtocol.bodies.first == Data("{}".utf8))
+        #expect(session == RemoteSession(id: "api_1795200000_ab12cd34", source: "api_server"))
     }
 
     @Test("a rename is a PATCH of the title to /api/sessions/{id} and returns the renamed session")

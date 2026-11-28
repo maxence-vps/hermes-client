@@ -124,7 +124,7 @@ struct SidecarSessionsTests {
         #expect(request.url?.query?.contains("offset=0") == true)
     }
 
-    @Test("creation is a POST to {sidecar}/sessions with model and provider")
+    @Test("creation is a POST to {sidecar}/sessions with an empty object")
     func createSessionRequest() async throws {
         SidecarSessionsURLProtocol.responder = { request in
             SidecarSessionsReply(
@@ -132,14 +132,12 @@ struct SidecarSessionsTests {
                 body: Data(#"{"object":"hermes.session","session":{"id":"new-session","title":null}}"#.utf8)
             )
         }
-        let session = try await sidecar.createSession(model: "hermes-agent", provider: "anthropic")
+        let session = try await sidecar.createSession()
         #expect(session.id == "new-session")
         let request = try #require(SidecarSessionsURLProtocol.requests.first)
         #expect(request.httpMethod == "POST")
         #expect(request.url?.path == "/sessions")
-        let body = try #require(SidecarSessionsURLProtocol.bodies.first)
-        let bodyString = String(decoding: body, as: UTF8.self)
-        #expect(bodyString.contains("hermes-agent"))
+        #expect(SidecarSessionsURLProtocol.bodies.first == Data("{}".utf8))
     }
 
     @Test("deletion is a DELETE to {sidecar}/sessions/{id}")

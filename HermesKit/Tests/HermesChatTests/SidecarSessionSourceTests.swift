@@ -28,7 +28,7 @@ private final class FakeSessionListing: SessionListing, @unchecked Sendable {
         RemoteSession(id: "f")
     }
 
-    func createSession(model: String?, provider: String?) async throws -> RemoteSession {
+    func createSession() async throws -> RemoteSession {
         RemoteSession(id: "c")
     }
 

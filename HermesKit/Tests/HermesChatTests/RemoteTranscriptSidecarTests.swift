@@ -280,7 +280,7 @@ struct ConversationBrowserSidecarTests {
         let instance = FakeInstance()
         let sidecar = FakeTurnStreamer()
         let browser = ConversationBrowser(
-            remoteSessions: RemoteSessionList(source: instance, sidecar: sidecar), model: ModelChoice(model: "m")
+            remoteSessions: RemoteSessionList(source: instance, sidecar: sidecar)
         )
 
         let session = try await browser.createConversation()
@@ -294,7 +294,7 @@ struct ConversationBrowserSidecarTests {
     @Test("without a sidecar, the browser's conversations send to the instance")
     func noSidecarSendsDirectly() async throws {
         let instance = FakeInstance()
-        let browser = ConversationBrowser(remoteSessions: RemoteSessionList(source: instance), model: ModelChoice(model: "m"))
+        let browser = ConversationBrowser(remoteSessions: RemoteSessionList(source: instance))
 
         _ = try await browser.createConversation()
         let transcript = try #require(browser.openedRemote)
@@ -309,7 +309,7 @@ struct ConversationBrowserSidecarTests {
             status: .success(SidecarStreamStatus(isActive: true)), attachEvents: [.delta("Half")], attachStaysOpen: true
         )
         let browser = ConversationBrowser(
-            remoteSessions: RemoteSessionList(source: RunningTurnSource(), sidecar: sidecar), model: ModelChoice(model: "m")
+            remoteSessions: RemoteSessionList(source: RunningTurnSource(), sidecar: sidecar)
         )
         await browser.reloadSessions()
         let session = try #require(browser.remoteSessions.sessions.first)
@@ -332,7 +332,6 @@ struct ConversationBrowserSidecarTests {
         )
         let browser = ConversationBrowser(
             remoteSessions: RemoteSessionList(source: RunningTurnSource(), sidecar: sidecar),
-            model: ModelChoice(model: "m"),
             sidecar: sidecar
         )
         await browser.reloadSessions()

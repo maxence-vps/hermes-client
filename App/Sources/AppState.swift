@@ -59,7 +59,6 @@ final class AppState {
                 source: sessionSource, storedImages: sidecar.map { Self.storedImages($0) }, sidecar: sidecar
             ),
             projects: sidecar.map { ProjectList(store: $0) },
-            model: settings.modelChoice,
             sidecar: sidecar
         )
     }

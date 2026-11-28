@@ -19,8 +19,7 @@ public enum SidebarItem: Hashable, Sendable {
 /// The conversation list, the projects, and what is open: a conversation or a project.
 ///
 /// Every conversation is a session stored on the Hermes instance: a new one is created there, and the
-/// instance keeps its messages, title and model. The app keeps no copy. New sessions run on the model set
-/// in the connection settings.
+/// instance keeps its messages and title. The app keeps no copy.
 ///
 /// A session created here and left before any message is sent is deleted from the instance, so an
 /// abandoned "New conversation" does not stay in the list.
@@ -47,8 +46,6 @@ public final class ConversationBrowser {
     /// dismissed (`dismissProjectNotice()`).
     public private(set) var projectNotice: String?
 
-    /// The model new sessions are locked on.
-    private let model: ModelChoice
     private let sidecar: (any TurnStreaming)?
     /// Sessions created here in which no message was sent yet.
     private var unsentSessionIDs: Set<String> = []
@@ -60,17 +57,14 @@ public final class ConversationBrowser {
     /// transcript could attach to the turn, but keeping this one keeps the reply without a round trip.
     private var liveTranscripts: [RemoteTranscript] = []
 
-    /// `model` is the model new conversations run on, from the connection settings. `projects` is `nil`
-    /// without a sidecar.
+    /// `projects` is `nil` without a sidecar.
     public init(
         remoteSessions: RemoteSessionList,
         projects: ProjectList? = nil,
-        model: ModelChoice = .instanceDefault,
         sidecar: (any TurnStreaming)? = nil
     ) {
         self.remoteSessions = remoteSessions
         self.projects = projects
-        self.model = model
         self.sidecar = sidecar
     }
 
@@ -86,19 +80,16 @@ public final class ConversationBrowser {
         openedProjectID.flatMap { projects?.project(id: $0) }
     }
 
-    /// Creates a session on the instance, on the configured model, and opens it.
+    /// Creates a session on the instance and opens it.
     ///
     /// With a `projectID`, the session is put in that project before it opens, and opens over the project
     /// screen. If that fails, it still opens, outside any project (it is in Recents), and `projectNotice` says
     /// why. Without one, it opens outside any project and the open project closes.
-    ///
-    /// The instance default model is not sent: the instance picks its configured model.
     @discardableResult
     public func createConversation(inProject projectID: String? = nil) async throws -> RemoteSession {
-        let lock = model == ModelChoice.instanceDefault ? nil : model
         isCreating = true
         defer { isCreating = false }
-        let session = try await remoteSessions.create(model: lock)
+        let session = try await remoteSessions.create()
         unsentSessionIDs.insert(session.id)
         var keptProjectID: String?
         if let projectID, let projects {
@@ -111,7 +102,7 @@ public final class ConversationBrowser {
         }
         closeOpened()
         openedProjectID = keptProjectID
-        let transcript = remoteSessions.transcript(for: session, model: model)
+        let transcript = remoteSessions.transcript(for: session)
         transcript.markEmpty()
         watch(transcript)
         openedRemote = transcript

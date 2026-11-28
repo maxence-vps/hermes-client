@@ -24,8 +24,6 @@ public struct RemoteSession: Sendable, Equatable, Identifiable, Decodable {
     /// Where the session was created: `api_server` for this app and other API clients, `local` for the
     /// web dashboard, `tui`, `cli`, a messaging platform, and so on. `nil` when the instance does not say.
     public let source: String?
-    /// The model the session runs on, as the instance names it. `nil` when the instance does not say.
-    public let model: String?
 
     public init(
         id: String,
@@ -33,8 +31,7 @@ public struct RemoteSession: Sendable, Equatable, Identifiable, Decodable {
         startedAt: Date? = nil,
         lastActive: Date? = nil,
         pinned: Bool = false,
-        source: String? = nil,
-        model: String? = nil
+        source: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -42,7 +39,6 @@ public struct RemoteSession: Sendable, Equatable, Identifiable, Decodable {
         self.lastActive = lastActive
         self.pinned = pinned
         self.source = source
-        self.model = model
     }
 
     /// Whether the API accepts new messages in this session. The instance refuses API messages in a
@@ -62,7 +58,7 @@ public struct RemoteSession: Sendable, Equatable, Identifiable, Decodable {
         case id, title
         case startedAt = "started_at"
         case lastActive = "last_active"
-        case pinned, source, model
+        case pinned, source
     }
 
     public init(from decoder: any Decoder) throws {
@@ -74,7 +70,6 @@ public struct RemoteSession: Sendable, Equatable, Identifiable, Decodable {
         lastActive = try container.decodeIfPresent(Double.self, forKey: .lastActive).map(Date.init(timeIntervalSince1970:))
         pinned = Self.flag(in: container, forKey: .pinned)
         source = try container.decodeIfPresent(String.self, forKey: .source)
-        model = try container.decodeIfPresent(String.self, forKey: .model)
     }
 
     /// The instance stores flags as SQLite integers (0/1); booleans are accepted too.
@@ -90,26 +85,6 @@ public struct RemoteSession: Sendable, Equatable, Identifiable, Decodable {
 /// `PATCH /api/sessions/{id}` (the updated one) and `POST /api/sessions/{id}/fork` (the fork).
 struct SessionBody: Decodable, Sendable {
     var session: RemoteSession
-}
-
-/// Body of `POST /api/sessions`. A model is locked on the session, so every turn runs on it; without one
-/// the instance picks its default model.
-struct SessionCreateRequest: Encodable, Sendable {
-    var model: String?
-    var provider: String?
-
-    private enum CodingKeys: String, CodingKey {
-        case model, provider
-        case requireModelLock = "require_model_lock"
-    }
-
-    func encode(to encoder: any Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        guard let model else { return }
-        try container.encode(model, forKey: .model)
-        try container.encodeIfPresent(provider, forKey: .provider)
-        try container.encode(true, forKey: .requireModelLock)
-    }
 }
 
 /// Body of `PATCH /api/sessions/{id}` that renames the session.

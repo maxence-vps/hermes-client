@@ -17,8 +17,8 @@ public final class SidecarSessionSource: SessionListing, Sendable {
         try await sidecar.listSessions(limit: limit, offset: offset)
     }
 
-    public func createSession(model: String?, provider: String?) async throws -> RemoteSession {
-        try await sidecar.createSession(model: model, provider: provider)
+    public func createSession() async throws -> RemoteSession {
+        try await sidecar.createSession()
     }
 
     public func getSession(sessionID: String) async throws -> RemoteSession {

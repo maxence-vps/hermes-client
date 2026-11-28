@@ -87,8 +87,6 @@ public final class RemoteTranscript: Identifiable {
     public nonisolated let sessionID: String
     /// The title of the session. It changes when the instance names a new session or the user renames it.
     public private(set) var title: String?
-    /// The model the session runs on, or `nil` when the instance does not say.
-    public nonisolated let model: ModelChoice?
     /// The session that messages are read from and sent to: `sessionID`, or its fork once one was made.
     public private(set) var activeSessionID: String
     /// `false` while the active session refuses API messages: the next `send(_:images:)` forks it first.
@@ -137,7 +135,6 @@ public final class RemoteTranscript: Identifiable {
     public init(
         sessionID: String,
         title: String?,
-        model: ModelChoice? = nil,
         source: any SessionListing,
         acceptsMessages: Bool = true,
         storedImages: StoredImageLoader? = nil,
@@ -146,7 +143,6 @@ public final class RemoteTranscript: Identifiable {
         self.storedImages = storedImages
         self.sessionID = sessionID
         self.title = title
-        self.model = model
         self.source = source
         self.sidecar = sidecar
         self.activeSessionID = sessionID

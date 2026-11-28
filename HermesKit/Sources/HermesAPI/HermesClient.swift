@@ -165,35 +165,10 @@ public struct HermesClient: Sendable {
         }
     }
 
-    /// Lists the model IDs from `GET {baseURL}/v1/models`.
-    ///
-    /// A failed listing is not an error: any HTTP, network, timeout or contract failure returns
-    /// `.fallback` with the reason, so that the user can type a model name by hand.
-    /// Only cancellation throws (`CancellationError`).
-    public func listModels() async throws -> ModelListResult {
-        do {
-            let request = makeRequest(method: "GET", path: HermesAPIPaths.models, accept: "application/json")
-            let (data, response) = try await session.data(for: request)
-            try Self.validate(response, requestURL: request.url)
-            let list = try JSONDecoder().decode(ModelList.self, from: data)
-            let ids = list.data.map(\.id)
-            guard !ids.isEmpty else {
-                return .fallback(.invalidResponse)
-            }
-            return .models(ids)
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch let error as URLError where error.code == .cancelled {
-            throw CancellationError()
-        } catch {
-            return .fallback(HermesAPIError.from(error))
-        }
-    }
-
     /// Fetches one page of sessions from `GET {baseURL}/api/sessions`, most recently active first.
     ///
-    /// `limit` is clamped to the 1...200 range the instance accepts. Unlike `listModels()`, a failure
-    /// is thrown: the conversation list has no fallback. Cancellation throws `CancellationError`.
+    /// `limit` is clamped to the 1...200 range the instance accepts. A failure is thrown: the conversation
+    /// list has no fallback. Cancellation throws `CancellationError`.
     public func listSessions(limit: Int = 50, offset: Int = 0) async throws -> SessionPage {
         do {
             let query = [
@@ -286,14 +261,10 @@ public struct HermesClient: Sendable {
 
     /// Creates an empty session owned by the API, from `POST {baseURL}/api/sessions`, and returns it.
     ///
-    /// With a `model`, the session is locked on it (and on `provider` when given): every turn runs on that
-    /// model. Without one, the instance picks its default model. The request is never retried automatically.
-    public func createSession(model: String? = nil, provider: String? = nil) async throws -> RemoteSession {
-        try await sessionRequest(
-            method: "POST",
-            path: HermesAPIPaths.sessions,
-            body: JSONEncoder().encode(SessionCreateRequest(model: model, provider: provider))
-        )
+    /// The body is an empty object: the instance decides how the session runs. The request is never retried
+    /// automatically.
+    public func createSession() async throws -> RemoteSession {
+        try await sessionRequest(method: "POST", path: HermesAPIPaths.sessions, body: Data("{}".utf8))
     }
 
     /// Fetches one session, from `GET {baseURL}/api/sessions/{id}`. Used for a session a project names that
@@ -370,35 +341,6 @@ public struct HermesClient: Sendable {
     static func checkPathSegment(_ sessionID: String) throws {
         guard !sessionID.isEmpty, !sessionID.contains("/") else {
             throw HermesAPIError.invalidResponse
-        }
-    }
-
-    /// Lists the provider catalog from `GET {baseURL}/api/model/options?include_unconfigured=false`:
-    /// the models grouped by provider, as the dashboard's model picker shows them.
-    ///
-    /// Like `listModels()`, a failed listing is not an error: any HTTP, network, timeout or contract failure,
-    /// or a catalog with no usable provider, returns `.fallback` with the reason. Only cancellation throws.
-    public func listModelOptions() async throws -> ModelOptionsResult {
-        do {
-            let request = makeRequest(
-                method: "GET",
-                path: HermesAPIPaths.modelOptions,
-                accept: "application/json",
-                query: [URLQueryItem(name: "include_unconfigured", value: "false")]
-            )
-            let (data, response) = try await session.data(for: request)
-            try Self.validate(response, requestURL: request.url)
-            let options = try JSONDecoder().decode(ModelOptionsPayload.self, from: data).options
-            guard !options.providers.isEmpty else {
-                return .fallback(.invalidResponse)
-            }
-            return .options(options)
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch let error as URLError where error.code == .cancelled {
-            throw CancellationError()
-        } catch {
-            return .fallback(HermesAPIError.from(error))
         }
     }
 

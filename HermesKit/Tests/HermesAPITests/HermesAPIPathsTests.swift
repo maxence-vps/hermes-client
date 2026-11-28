@@ -4,11 +4,6 @@ import Testing
 
 @Suite("HermesAPIPaths")
 struct HermesAPIPathsTests {
-    @Test("models path is /v1/models (needs-verification, kept in one constant)")
-    func modelsPath() {
-        #expect(HermesAPIPaths.models == "/v1/models")
-    }
-
     @Test("sessions path is /api/sessions (read from the gateway source)")
     func sessionsPath() {
         #expect(HermesAPIPaths.sessions == "/api/sessions")

@@ -16,11 +16,8 @@ func waitUntil(_ condition: @MainActor () async -> Bool) async {
 @MainActor
 @Suite("ConversationBrowser")
 struct ConversationBrowserTests {
-    private func makeBrowser(
-        instance: FakeInstance = FakeInstance(),
-        model: ModelChoice = ModelChoice(model: "opus", provider: "anthropic")
-    ) -> ConversationBrowser {
-        ConversationBrowser(remoteSessions: RemoteSessionList(source: instance), model: model)
+    private func makeBrowser(instance: FakeInstance = FakeInstance()) -> ConversationBrowser {
+        ConversationBrowser(remoteSessions: RemoteSessionList(source: instance))
     }
 
     // MARK: Start
@@ -37,33 +34,21 @@ struct ConversationBrowserTests {
 
     // MARK: New conversation
 
-    @Test("a new conversation is a session created on the instance with the configured model locked, opened empty")
-    func createLocksModel() async throws {
+    @Test("a new conversation is a session created on the instance, opened empty")
+    func createOpensEmptySession() async throws {
         let instance = FakeInstance()
         let browser = makeBrowser(instance: instance)
 
         let session = try await browser.createConversation()
 
-        #expect(await instance.created == [FakeInstance.Created(model: "opus", provider: "anthropic")])
+        #expect(await instance.created == [session.id])
         #expect(browser.openedRemote?.sessionID == session.id)
-        #expect(browser.openedRemote?.model == ModelChoice(model: "opus", provider: "anthropic"))
         #expect(browser.openedRemote?.state == .loaded)
         #expect(browser.remoteSessions.sessions.first?.id == session.id)
         #expect(browser.selectedSessionID == session.id)
         #expect(!browser.isCreating)
         // Nothing to load: the session was just created.
         #expect(await instance.messageRequests.isEmpty)
-    }
-
-    @Test("the instance default model is not sent: the instance picks its configured model")
-    func createWithInstanceDefault() async throws {
-        let instance = FakeInstance()
-        let browser = ConversationBrowser(remoteSessions: RemoteSessionList(source: instance))
-
-        try await browser.createConversation()
-
-        #expect(await instance.created == [FakeInstance.Created(model: nil, provider: nil)])
-        #expect(browser.openedRemote?.model == ModelChoice.instanceDefault)
     }
 
     @Test("a new conversation left before any message is deleted from the instance and the list")

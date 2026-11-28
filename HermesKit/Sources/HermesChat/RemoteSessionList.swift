@@ -14,7 +14,7 @@ public protocol SessionListing: Sendable {
         sessionID: String, message: String, images: [ImageAttachment]
     ) async -> AsyncThrowingStream<SessionChatEvent, any Error>
     func forkSession(sessionID: String) async throws -> RemoteSession
-    func createSession(model: String?, provider: String?) async throws -> RemoteSession
+    func createSession() async throws -> RemoteSession
     func renameSession(sessionID: String, title: String) async throws -> RemoteSession
     func deleteSession(sessionID: String) async throws
     func getSession(sessionID: String) async throws -> RemoteSession
@@ -196,9 +196,8 @@ public final class RemoteSessionList {
     }
 
     /// Creates an empty session on the instance and puts it at the top of the list.
-    /// `model` is locked on the session; `nil` lets the instance pick its default model.
-    public func create(model: ModelChoice?) async throws -> RemoteSession {
-        let session = try await source.createSession(model: model?.model, provider: model?.provider)
+    public func create() async throws -> RemoteSession {
+        let session = try await source.createSession()
         sessions.removeAll { $0.id == session.id }
         sessions.insert(session, at: 0)
         return session
@@ -221,14 +220,10 @@ public final class RemoteSessionList {
 
     /// The messages of one session, loaded on demand by the conversation screen. When the transcript moves
     /// to a fork to accept a message, the fork takes the original's row.
-    ///
-    /// `model` is the model the session was created with in the app, provider included. Without it, the
-    /// transcript shows the model the instance lists for the session.
-    public func transcript(for session: RemoteSession, model: ModelChoice? = nil) -> RemoteTranscript {
+    public func transcript(for session: RemoteSession) -> RemoteTranscript {
         let transcript = RemoteTranscript(
             sessionID: session.id,
             title: session.title,
-            model: model ?? session.model.map { ModelChoice(model: $0) },
             source: source,
             acceptsMessages: session.acceptsAPIMessages,
             storedImages: storedImages,

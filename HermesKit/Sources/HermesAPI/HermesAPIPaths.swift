@@ -6,11 +6,6 @@ public enum HermesAPIPaths {
     /// checking the API key. The real instance has not been checked yet.
     public static let health = "/health"
 
-    /// Model list used by the settings screen, with a manual fallback.
-    /// needs-verification: the Hermes gateway source registers `GET /v1/models` with the same Bearer auth.
-    /// The real instance has not been checked yet.
-    public static let models = "/v1/models"
-
     /// Session list used by the conversation list, `GET /api/sessions?limit&offset`.
     /// Read from the Hermes gateway source (`api_server.py`); the real instance has not been checked yet.
     public static let sessions = "/api/sessions"
@@ -36,10 +31,4 @@ public enum HermesAPIPaths {
     public static func sessionChatStream(_ sessionID: String) -> String {
         "\(sessions)/\(sessionID)/chat/stream"
     }
-
-    /// Provider model catalog, the one the dashboard's model picker shows (models grouped by provider).
-    /// `/v1/models` only lists the virtual `hermes-agent` model and the configured aliases.
-    /// needs-verification: read from the Hermes gateway source (`GET /api/model/options`, Bearer auth);
-    /// not checked on the real instance yet.
-    public static let modelOptions = "/api/model/options"
 }

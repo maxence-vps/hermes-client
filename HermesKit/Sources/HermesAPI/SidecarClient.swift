@@ -258,12 +258,8 @@ public struct SidecarClient: Sendable {
     }
 
     /// Creates an empty session through the sidecar, from `POST {sidecar}/sessions`.
-    public func createSession(model: String? = nil, provider: String? = nil) async throws -> RemoteSession {
-        try await sidecarSessionRequest(
-            method: "POST",
-            path: SidecarPaths.sessions,
-            body: JSONEncoder().encode(SessionCreateRequest(model: model, provider: provider))
-        )
+    public func createSession() async throws -> RemoteSession {
+        try await sidecarSessionRequest(method: "POST", path: SidecarPaths.sessions, body: Data("{}".utf8))
     }
 
     /// Fetches one session through the sidecar, from `GET {sidecar}/sessions/{id}`.
@@ -434,7 +430,7 @@ public enum SidecarPaths {
         "/media/\(sha256)"
     }
 
-    /// Every session, `GET /sessions?limit&offset` (paginated list) or `POST /sessions` (create from `{"model", "provider"}`).
+    /// Every session, `GET /sessions?limit&offset` (paginated list) or `POST /sessions` (create, with an empty object).
     public static let sessions = "/sessions"
 
     /// One session, `GET`, `PATCH` `{"title"}` or `DELETE /sessions/{id}`.

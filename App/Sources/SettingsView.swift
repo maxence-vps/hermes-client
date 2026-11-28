@@ -1,7 +1,7 @@
 import HermesChat
 import SwiftUI
 
-/// Connection settings: instance URL, optional sidecar, model and API key. Shown alone on first launch, and as a sheet from
+/// Connection settings: instance URL, optional sidecar and API key. Shown alone on first launch, and as a sheet from
 /// the conversation list, where `canCancel` adds a Cancel button.
 struct SettingsView: View {
     let appState: AppState
@@ -9,8 +9,6 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var baseURL: String
-    @State private var model: String
-    @State private var provider: String
     @State private var sidecarURL: String
     @State private var apiKey: String
     @State private var errorMessage: String?
@@ -21,8 +19,6 @@ struct SettingsView: View {
         self.appState = appState
         self.canCancel = canCancel
         _baseURL = State(initialValue: appState.settings?.baseURLString ?? "")
-        _model = State(initialValue: appState.settings?.model ?? ModelChoice.instanceDefault.model)
-        _provider = State(initialValue: appState.settings?.provider ?? "")
         _sidecarURL = State(initialValue: appState.settings?.sidecarURLString ?? "")
         _apiKey = State(initialValue: appState.apiKey ?? "")
     }
@@ -48,19 +44,6 @@ struct SettingsView: View {
                     Text("Sidecar")
                 } footer: {
                     Text("Optional. Where hermes-sidecar is served: a path on the instance URL (for example /sidecar) or a full URL. It uses the same API key. Leave empty if you don't run it.")
-                }
-
-                Section {
-                    TextField("Model name", text: $model)
-                        .noAutocapitalization()
-                        .autocorrectionDisabled()
-                    TextField("Provider (optional)", text: $provider)
-                        .noAutocapitalization()
-                        .autocorrectionDisabled()
-                } header: {
-                    Text("Model")
-                } footer: {
-                    Text("Every new conversation runs on this model. Keep hermes-agent to use the instance's configured model; add a provider (for example anthropic) to use a provider model.")
                 }
 
                 Section {
@@ -115,7 +98,6 @@ struct SettingsView: View {
     private var canSave: Bool {
         !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// Runs the check with the values on screen, which may not be saved yet.
@@ -133,19 +115,16 @@ struct SettingsView: View {
     }
 
     private func save() {
-        let trimmedProvider = provider.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedSidecar = sidecarURL.trimmingCharacters(in: .whitespacesAndNewlines)
         let settings = ConnectionSettings(
             baseURLString: baseURL.trimmingCharacters(in: .whitespacesAndNewlines),
-            model: model.trimmingCharacters(in: .whitespacesAndNewlines),
-            provider: trimmedProvider.isEmpty ? nil : trimmedProvider,
             sidecarURLString: trimmedSidecar.isEmpty ? nil : trimmedSidecar
         )
         guard settings.isValid else {
             errorMessage = settings.hasSidecar && settings.sidecarURL == nil
                 && ConnectionSettings.parseBaseURL(settings.baseURLString) != nil
                 ? "Enter the sidecar as a path (for example /sidecar) or an http or https URL, or leave it empty."
-                : "Enter an http or https URL and a model name."
+                : "Enter an http or https URL."
             return
         }
         do {

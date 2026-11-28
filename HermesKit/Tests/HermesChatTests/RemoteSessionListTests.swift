@@ -186,22 +186,6 @@ struct RemoteSessionListTests {
         #expect(!list.transcript(for: RemoteSession(id: "b", source: "local")).acceptsMessages)
     }
 
-    @Test("a transcript carries the model of its session")
-    func transcriptModel() {
-        let list = RemoteSessionList(source: FakeSessionSource(pages: []))
-
-        #expect(list.transcript(for: RemoteSession(id: "a", model: "claude-opus")).model == ModelChoice(model: "claude-opus"))
-        #expect(list.transcript(for: RemoteSession(id: "b")).model == nil)
-    }
-
-    @Test("a model given with the session, provider included, wins over the one the instance lists")
-    func transcriptModelOverride() {
-        let list = RemoteSessionList(source: FakeSessionSource(pages: []))
-        let choice = ModelChoice(model: "claude-opus", provider: "anthropic")
-
-        #expect(list.transcript(for: RemoteSession(id: "a", model: "claude-opus"), model: choice).model == choice)
-    }
-
     @Test("a fork takes the row of the original session")
     func forkReplacesRow() async {
         let source = FakeSessionSource(pages: [
@@ -225,16 +209,16 @@ struct RemoteSessionListTests {
         #expect(list.sessions.map(\.id) == ["api_fork"])
     }
 
-    @Test("create puts the new session at the top and sends the model with its provider")
+    @Test("create puts the new session at the top")
     func createAtTop() async throws {
         let instance = FakeInstance(sessions: [session("a")])
         let list = RemoteSessionList(source: instance)
         await list.reload()
 
-        let created = try await list.create(model: ModelChoice(model: "opus", provider: "anthropic"))
+        let created = try await list.create()
 
         #expect(list.sessions.map(\.id) == [created.id, "a"])
-        #expect(await instance.created == [FakeInstance.Created(model: "opus", provider: "anthropic")])
+        #expect(await instance.created == [created.id])
     }
 
     @Test("rename keeps the row in place and ignores a blank title")
