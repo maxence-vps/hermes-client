@@ -352,6 +352,54 @@ public struct SidecarClient: Sendable {
         }
     }
 
+    // MARK: - Models
+
+    /// Lists the model IDs through the sidecar proxy, from `GET {sidecar}/models`.
+    public func listModels() async throws -> ModelListResult {
+        do {
+            let request = client.makeRequest(method: "GET", path: SidecarPaths.models, accept: "application/json")
+            let (data, response) = try await client.sessionForSidecar.data(for: request)
+            try HermesClient.validate(response, requestURL: request.url)
+            let list = try JSONDecoder().decode(ModelList.self, from: data)
+            let ids = list.data.map(\.id)
+            guard !ids.isEmpty else {
+                return .fallback(.invalidResponse)
+            }
+            return .models(ids)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            return .fallback(HermesAPIError.from(error))
+        }
+    }
+
+    /// Lists the provider catalog through the sidecar proxy, from `GET {sidecar}/models/options?include_unconfigured=false`.
+    public func listModelOptions() async throws -> ModelOptionsResult {
+        do {
+            let request = client.makeRequest(
+                method: "GET",
+                path: SidecarPaths.modelOptions,
+                accept: "application/json",
+                query: [URLQueryItem(name: "include_unconfigured", value: "false")]
+            )
+            let (data, response) = try await client.sessionForSidecar.data(for: request)
+            try HermesClient.validate(response, requestURL: request.url)
+            let options = try JSONDecoder().decode(ModelOptionsPayload.self, from: data).options
+            guard !options.providers.isEmpty else {
+                return .fallback(.invalidResponse)
+            }
+            return .options(options)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            return .fallback(HermesAPIError.from(error))
+        }
+    }
+
     /// Sends a project request and returns the body of a 2xx response that was not redirected. Error bodies
     /// map to `ProjectError`; cancellation throws `CancellationError`.
     private func projectRequest(method: String, path: String, body: Data? = nil) async throws -> Data {
@@ -434,6 +482,12 @@ public enum SidecarPaths {
         "/media/\(sha256)"
     }
 
+    /// Model aliases, `GET /models`.
+    public static let models = "/models"
+
+    /// Provider model options catalog, `GET /models/options?include_unconfigured=false`.
+    public static let modelOptions = "/models/options"
+
     /// Every session, `GET /sessions?limit&offset` (paginated list) or `POST /sessions` (create from `{"model", "provider"}`).
     public static let sessions = "/sessions"
 
@@ -490,3 +544,5 @@ public enum SidecarPaths {
         "\(project(projectID))/repositories/\(repositoryID)"
     }
 }
+
+extension SidecarClient: ModelListing {}
