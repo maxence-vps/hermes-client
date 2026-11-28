@@ -48,11 +48,15 @@ final class AppState {
             return
         }
         let client = HermesClient(configuration: HermesClientConfiguration(baseURL: baseURL, apiKey: key))
-        // Everything the sidecar adds (stored images, projects, background turns) needs one: without it, no sidecar request is made.
+        // Everything the sidecar adds (stored images, projects, background turns, session proxying) needs one:
+        // without it, requests go directly to the instance.
         let sidecar = settings.sidecarClient(apiKey: key)
+        let sessionSource: any SessionListing = sidecar.map {
+            SidecarSessionSource(sidecar: $0, fallback: client)
+        } ?? client
         browser = ConversationBrowser(
             remoteSessions: RemoteSessionList(
-                source: client, storedImages: sidecar.map { Self.storedImages($0) }, sidecar: sidecar
+                source: sessionSource, storedImages: sidecar.map { Self.storedImages($0) }, sidecar: sidecar
             ),
             projects: sidecar.map { ProjectList(store: $0) },
             model: settings.modelChoice,

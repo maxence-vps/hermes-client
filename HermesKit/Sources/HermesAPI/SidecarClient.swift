@@ -232,6 +232,126 @@ public struct SidecarClient: Sendable {
         _ = try await projectRequest(method: "DELETE", path: SidecarPaths.projectRepository(projectID: projectID, repositoryID: repositoryID))
     }
 
+    // MARK: - Sessions
+
+    /// Fetches one page of sessions through the sidecar, `GET {sidecar}/sessions?limit&offset`.
+    public func listSessions(limit: Int = 50, offset: Int = 0) async throws -> SessionPage {
+        do {
+            let query = [
+                URLQueryItem(name: "limit", value: String(min(max(limit, 1), 200))),
+                URLQueryItem(name: "offset", value: String(max(offset, 0))),
+            ]
+            let request = client.makeRequest(
+                method: "GET", path: SidecarPaths.sessions, accept: "application/json", query: query
+            )
+            let (data, response) = try await client.sessionForSidecar.data(for: request)
+            try HermesClient.validate(response, requestURL: request.url)
+            let body = try JSONDecoder().decode(SessionListBody.self, from: data)
+            return SessionPage(sessions: body.data, hasMore: body.hasMore)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw HermesAPIError.from(error)
+        }
+    }
+
+    /// Creates an empty session through the sidecar, from `POST {sidecar}/sessions`.
+    public func createSession(model: String? = nil, provider: String? = nil) async throws -> RemoteSession {
+        try await sidecarSessionRequest(
+            method: "POST",
+            path: SidecarPaths.sessions,
+            body: JSONEncoder().encode(SessionCreateRequest(model: model, provider: provider))
+        )
+    }
+
+    /// Fetches one session through the sidecar, from `GET {sidecar}/sessions/{id}`.
+    public func getSession(sessionID: String) async throws -> RemoteSession {
+        do {
+            try HermesClient.checkPathSegment(sessionID)
+            let request = client.makeRequest(
+                method: "GET", path: SidecarPaths.session(sessionID), accept: "application/json"
+            )
+            let (data, response) = try await client.sessionForSidecar.data(for: request)
+            try HermesClient.validate(response, requestURL: request.url)
+            if let body = try? JSONDecoder().decode(SessionBody.self, from: data) {
+                return body.session
+            }
+            return try JSONDecoder().decode(RemoteSession.self, from: data)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw HermesAPIError.from(error)
+        }
+    }
+
+    /// Renames a session through the sidecar, from `PATCH {sidecar}/sessions/{id}`.
+    public func renameSession(sessionID: String, title: String) async throws -> RemoteSession {
+        try HermesClient.checkPathSegment(sessionID)
+        return try await sidecarSessionRequest(
+            method: "PATCH",
+            path: SidecarPaths.session(sessionID),
+            body: JSONEncoder().encode(SessionRenameRequest(title: title))
+        )
+    }
+
+    /// Deletes a session and takes it out of its project through the sidecar, from `DELETE {sidecar}/sessions/{id}`.
+    public func deleteSession(sessionID: String) async throws {
+        do {
+            try HermesClient.checkPathSegment(sessionID)
+            let request = client.makeRequest(
+                method: "DELETE", path: SidecarPaths.session(sessionID), accept: "application/json"
+            )
+            let (_, response) = try await client.sessionForSidecar.data(for: request)
+            try HermesClient.validate(response, requestURL: request.url)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw HermesAPIError.from(error)
+        }
+    }
+
+    /// Forks a session through the sidecar, from `POST {sidecar}/sessions/{id}/fork`.
+    public func forkSession(sessionID: String) async throws -> RemoteSession {
+        do {
+            try HermesClient.checkPathSegment(sessionID)
+            var request = client.makeRequest(
+                method: "POST", path: SidecarPaths.sessionFork(sessionID), accept: "application/json"
+            )
+            request.httpBody = Data("{}".utf8)
+            let (data, response) = try await client.sessionForSidecar.data(for: request)
+            try HermesClient.validate(response, requestURL: request.url)
+            return try JSONDecoder().decode(SessionBody.self, from: data).session
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw HermesAPIError.from(error)
+        }
+    }
+
+    private func sidecarSessionRequest(method: String, path: String, body: Data) async throws -> RemoteSession {
+        do {
+            var request = client.makeRequest(method: method, path: path, accept: "application/json")
+            request.httpBody = body
+            let (data, response) = try await client.sessionForSidecar.data(for: request)
+            try HermesClient.validate(response, requestURL: request.url)
+            return try JSONDecoder().decode(SessionBody.self, from: data).session
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw HermesAPIError.from(error)
+        }
+    }
+
     /// Sends a project request and returns the body of a 2xx response that was not redirected. Error bodies
     /// map to `ProjectError`; cancellation throws `CancellationError`.
     private func projectRequest(method: String, path: String, body: Data? = nil) async throws -> Data {
@@ -312,6 +432,19 @@ public enum SidecarPaths {
     /// `404` when it is gone, `503` when the sidecar has no media folder.
     public static func media(sha256: String) -> String {
         "/media/\(sha256)"
+    }
+
+    /// Every session, `GET /sessions?limit&offset` (paginated list) or `POST /sessions` (create from `{"model", "provider"}`).
+    public static let sessions = "/sessions"
+
+    /// One session, `GET`, `PATCH` `{"title"}` or `DELETE /sessions/{id}`.
+    public static func session(_ sessionID: String) -> String {
+        "\(sessions)/\(sessionID)"
+    }
+
+    /// Fork of one session, `POST /sessions/{id}/fork`.
+    public static func sessionFork(_ sessionID: String) -> String {
+        "\(sessions)/\(sessionID)/fork"
     }
 
     /// Sends a message to a session, `POST` with the body of Hermes's chat stream: the sidecar runs the turn
