@@ -238,7 +238,13 @@ struct ConversationListView: View {
 
     private func rowContent(_ session: RemoteSession) -> some View {
         Label {
-            Text(session.displayTitle)
+            HStack {
+                Text(session.displayTitle)
+                if browser.isStreaming(session.id) {
+                    Spacer()
+                    StreamingPulseIndicator()
+                }
+            }
         } icon: {
             Image(systemName: Self.icon(for: session.kind))
                 .foregroundStyle(.primary)

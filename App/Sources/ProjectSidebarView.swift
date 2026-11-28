@@ -230,7 +230,13 @@ struct ProjectSidebarView: View {
 
     private func projectRowContent(_ session: RemoteSession) -> some View {
         Label {
-            Text(session.displayTitle)
+            HStack {
+                Text(session.displayTitle)
+                if browser.isStreaming(session.id) {
+                    Spacer()
+                    StreamingPulseIndicator()
+                }
+            }
         } icon: {
             Image(systemName: ConversationListView.icon(for: session.kind))
         }
