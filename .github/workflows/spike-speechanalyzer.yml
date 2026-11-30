@@ -17,6 +17,7 @@ jobs:
           sw_vers
           xcodebuild -version
           defaults read -g AppleLanguages || true
+          sysctl kern.hv_vmm_present machdep.cpu.brand_string || true
           say -v '?' | grep -i -E 'fr_|thomas|amelie|audrey' || echo "no French voice listed"
       - name: Generate French audio fixture
         run: |
@@ -26,4 +27,6 @@ jobs:
       - name: Build
         run: swiftc -parse-as-library -swift-version 5 -o spike/transcribe spike/transcribe.swift
       - name: Transcribe fr-FR
-        run: ./spike/transcribe spike/fr.aiff fr-FR 2>&1 | tee spike/result.log
+        run: |
+          set -o pipefail
+          ./spike/transcribe spike/fr.aiff fr-FR 2>&1 | tee spike/result.log

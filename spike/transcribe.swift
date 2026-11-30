@@ -20,6 +20,12 @@ struct Spike {
         print("system locale: \(Locale.current.identifier), preferred: \(Locale.preferredLanguages)")
         print("SpeechTranscriber.isAvailable: \(SpeechTranscriber.isAvailable)")
 
+        let dictSupported = await DictationTranscriber.supportedLocales.map(\.identifier).sorted()
+        print("DictationTranscriber supported count: \(dictSupported.count), contains fr-FR: \(dictSupported.contains("fr-FR"))")
+        let sf = SFSpeechRecognizer(locale: Locale(identifier: "fr-FR"))
+        print("SFSpeechRecognizer fr-FR: exists=\(sf != nil) available=\(sf?.isAvailable ?? false) onDevice=\(sf?.supportsOnDeviceRecognition ?? false)")
+        print("os: \(ProcessInfo.processInfo.operatingSystemVersionString), physicalMemory: \(ProcessInfo.processInfo.physicalMemory)")
+
         let supported = await SpeechTranscriber.supportedLocales.map(\.identifier).sorted()
         let installed = await SpeechTranscriber.installedLocales.map(\.identifier).sorted()
         print("supported count: \(supported.count), contains fr-FR: \(supported.contains("fr-FR"))")
