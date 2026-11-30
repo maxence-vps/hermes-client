@@ -47,6 +47,8 @@ let project = Project(
                 "CFBundleDisplayName": "Hermes",
                 "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
                 "UILaunchScreen": [:],
+                // Export compliance: only the system's encryption (HTTPS, Keychain), which is exempt.
+                "ITSAppUsesNonExemptEncryption": false,
                 "NSCameraUsageDescription": "Take a photo to send in a message.",
                 "NSMicrophoneUsageDescription":
                     "Dictate messages to Hermes. Speech is transcribed on your device and never leaves it.",
