@@ -6,7 +6,9 @@ import SwiftUI
 /// Launch with `--dictation-prototype`, optionally `--dictation-state=<state>` to start frozen in
 /// a state: idle, preparing, listening, expanded, denied, unsupported, failed.
 enum DictationPrototypeLaunch {
-    static var isRequested: Bool { CommandLine.arguments.contains("--dictation-prototype") }
+    /// Throwaway branch: the prototype is what the app shows, so a Tuist Preview opens on it. Pass
+    /// `--real-app` to get the normal app back.
+    static var isRequested: Bool { !CommandLine.arguments.contains("--real-app") }
 
     static var initialState: String? {
         CommandLine.arguments.first { $0.hasPrefix("--dictation-state=") }
