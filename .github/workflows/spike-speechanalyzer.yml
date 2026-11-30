@@ -1,0 +1,29 @@
+name: Spike SpeechAnalyzer fr-FR
+
+on:
+  push:
+    branches: ['spike/speechanalyzer-fr']
+  workflow_dispatch:
+
+jobs:
+  macos:
+    name: fr-FR transcription on macOS runner
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Environment
+        run: |
+          sw_vers
+          xcodebuild -version
+          defaults read -g AppleLanguages || true
+          say -v '?' | grep -i -E 'fr_|thomas|amelie|audrey' || echo "no French voice listed"
+      - name: Generate French audio fixture
+        run: |
+          say -v Thomas -o spike/fr.aiff "Bonjour, ceci est un test de dictée vocale en français." \
+            || say -v Amelie -o spike/fr.aiff "Bonjour, ceci est un test de dictée vocale en français."
+          ls -la spike/fr.aiff
+      - name: Build
+        run: swiftc -parse-as-library -swift-version 5 -o spike/transcribe spike/transcribe.swift
+      - name: Transcribe fr-FR
+        run: ./spike/transcribe spike/fr.aiff fr-FR 2>&1 | tee spike/result.log
