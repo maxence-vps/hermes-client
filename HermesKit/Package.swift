@@ -16,6 +16,7 @@ let package = Package(
         .library(name: "HermesAPI", targets: ["HermesAPI"]),
         .library(name: "HermesSecurity", targets: ["HermesSecurity"]),
         .library(name: "HermesChat", targets: ["HermesChat"]),
+        .library(name: "HermesVoice", targets: ["HermesVoice"]),
     ],
     targets: [
         .target(
@@ -31,6 +32,10 @@ let package = Package(
             name: "HermesSecurity",
             swiftSettings: strictConcurrency
         ),
+        .target(
+            name: "HermesVoice",
+            swiftSettings: strictConcurrency
+        ),
         .testTarget(
             name: "HermesAPITests",
             dependencies: ["HermesAPI"],
@@ -43,6 +48,10 @@ let package = Package(
         .testTarget(
             name: "HermesSecurityTests",
             dependencies: ["HermesSecurity"]
+        ),
+        .testTarget(
+            name: "HermesVoiceTests",
+            dependencies: ["HermesVoice"]
         ),
     ],
     swiftLanguageModes: [.v6]
