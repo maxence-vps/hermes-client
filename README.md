@@ -15,6 +15,7 @@ App/                iOS/macOS app sources, resources and tests (UI only)
 Project.swift       Tuist manifest (the .xcodeproj is generated, not committed)
 Tuist.swift         Tuist configuration
 mise.toml           project tools (tuist) and tasks
+ci_scripts/         Xcode Cloud scripts
 HermesKit/          Local SPM package: business logic, testable without UI
   Sources/
     HermesAPI/        HTTP client for the session endpoints, SSE parsing, Codable models, typed errors
@@ -41,6 +42,8 @@ open Hermes.xcworkspace
 `mise run build` and `mise run build-mac` build the iOS and macOS apps from the command line, `mise run test-app` runs its tests on a simulator.
 
 The GitHub Actions CI (`.github/workflows/ci.yml`) runs the HermesKit tests and builds the app on every PR. App tests do not run in CI: the business logic is tested in HermesKit.
+
+Xcode Cloud runs `ci_scripts/ci_post_clone.sh` after cloning: it installs mise and Tuist, then generates the Xcode project.
 
 ## Tests
 
