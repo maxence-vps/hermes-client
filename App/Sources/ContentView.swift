@@ -5,12 +5,16 @@ import SwiftUI
 /// one button away in the conversation list's toolbar.
 struct ContentView: View {
     @State private var appState = AppState()
+    @State private var voice = VoiceService()
 
     var body: some View {
-        if let browser = appState.browser {
-            ConversationsView(browser: browser, appState: appState)
-        } else {
-            SettingsView(appState: appState)
+        Group {
+            if let browser = appState.browser {
+                ConversationsView(browser: browser, appState: appState)
+            } else {
+                SettingsView(appState: appState)
+            }
         }
+        .environment(\.voiceService, voice)
     }
 }

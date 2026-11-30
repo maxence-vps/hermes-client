@@ -19,3 +19,14 @@ The push-pop layout used on iPhone (compact size class): the list, then a projec
 
 ### Navigation Path
 The list of `SidebarItem`s a layout shows (a project, then a conversation). The browser's open project and open conversation are the source of truth: a path change opens or closes them, and a browser change rebuilds the paths.
+
+## Voice Concepts
+
+### Dictation
+Speaking a message instead of typing it. The speech is turned into text on the device, with Apple's speech models, and goes into the composer's draft; the user reads it and sends it. Nothing is sent automatically and no audio leaves the device.
+
+### Voice Language
+The one language setting of the voice features: either **Automatic** (the first language of the device's language list that dictation supports) or a language the user picked. It is independent of the system language, so a device in English can dictate in French.
+
+### Speech Model
+The on-device model a language needs for dictation. It is downloaded the first time the user dictates in that language, not when the language is picked.

@@ -41,6 +41,9 @@ struct ChatView: View {
     @State private var glide = ScrollGlide()
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.voiceService) private var voice
+    /// What the draft held when the dictation began: the dictated text is added to it.
+    @State private var draftBeforeDictation = ""
 
     /// Id of the invisible line under the last message, padding included: the end of the content.
     private static let endID = "transcript-end"
@@ -244,6 +247,10 @@ private extension ChatView {
                 }
             }
 
+            if let failure = voice?.failure {
+                DictationNotice(error: failure) { voice?.tapMicrophone() }
+            }
+
             ChatComposer(
                 draft: $draft,
                 isFocused: $isComposerFocused,
@@ -251,10 +258,25 @@ private extension ChatView {
                 onRemoveImage: removeImage,
                 onAdd: { isAddingImages = true },
                 canSend: canSend,
-                onSend: send
+                onSend: send,
+                dictation: voice?.phase,
+                onDictationTap: { voice?.tapMicrophone() }
             )
         }
         .readableWidth()
+        // The dictated text goes into the draft, after what was already typed.
+        .onChange(of: voice?.session.state == .listening) { _, isListening in
+            if isListening { draftBeforeDictation = draft }
+        }
+        .onChange(of: voice?.session.text) { _, text in
+            guard let voice, voice.session.state == .listening, let text else { return }
+            draft = Self.joined(draftBeforeDictation, text)
+        }
+        // One microphone: leaving the conversation ends the dictation.
+        .onDisappear {
+            voice?.session.cancel()
+            voice?.session.dismissFailure()
+        }
         .scrollToBottomButton(isVisible: !isAtBottom) {
             endRetries = 2
             // SwiftUI ignores a scroll asked for while the transcript still glides after a flick: the glide
@@ -270,7 +292,16 @@ private extension ChatView {
         !pending.isEmpty || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// `base` followed by `dictated`, with a space between when `base` does not end with whitespace.
+    static func joined(_ base: String, _ dictated: String) -> String {
+        guard !base.isEmpty, !dictated.isEmpty else { return base + dictated }
+        return base.last?.isWhitespace == true ? base + dictated : base + " " + dictated
+    }
+
     func send() {
+        // A dictation still running ends here, and its text goes with the message.
+        voice?.session.cancel()
+        voice?.session.clearText()
         let text = draft
         let images = pending.attachments
         draft = ""

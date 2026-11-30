@@ -7,6 +7,7 @@ struct SettingsView: View {
     let appState: AppState
     let canCancel: Bool
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.voiceService) private var voice
 
     @State private var baseURL: String
     @State private var sidecarURL: String
@@ -54,6 +55,20 @@ struct SettingsView: View {
                     Text("API key")
                 } footer: {
                     Text("Stored on this device. The key gives shell access to the server: never share it.")
+                }
+
+                if let voice {
+                    Section {
+                        NavigationLink {
+                            VoiceLanguageView(voice: voice)
+                        } label: {
+                            LabeledContent("Voice language") { VoiceLanguageSummary(voice: voice) }
+                        }
+                    } header: {
+                        Text("Voice")
+                    } footer: {
+                        Text("The language you dictate in. It changes at once and is not part of the connection settings above.")
+                    }
                 }
 
                 Section {
