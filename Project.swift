@@ -47,6 +47,8 @@ let project = Project(
                 "CFBundleDisplayName": "Hermes",
                 "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
                 "UILaunchScreen": [:],
+                // Required by App Store Connect for Mac apps (ITMS-90242).
+                "LSApplicationCategoryType": "public.app-category.productivity",
                 // Export compliance: only the system's encryption (HTTPS, Keychain), which is exempt.
                 "ITSAppUsesNonExemptEncryption": false,
                 "NSCameraUsageDescription": "Take a photo to send in a message.",
