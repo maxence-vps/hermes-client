@@ -191,15 +191,19 @@
                 dictationSupported: await DictationTranscriber.supportedLocales)
             switch choice {
             case .speech:
+                // `fastResults` is what makes the provisional text come while the user speaks: without it
+                // the recognizer holds every volatile result back until the audio stops (measured on a Mac
+                // with live-paced audio: all of it at once after 12 s, against about 1 s behind with it).
                 return .speech(
                     SpeechTranscriber(
-                        locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults],
+                        locale: locale, transcriptionOptions: [],
+                        reportingOptions: [.volatileResults, .fastResults],
                         attributeOptions: []))
             case .dictation:
                 return .dictation(
                     DictationTranscriber(
                         locale: locale, contentHints: [], transcriptionOptions: [],
-                        reportingOptions: [.volatileResults], attributeOptions: []))
+                        reportingOptions: [.volatileResults, .frequentFinalization], attributeOptions: []))
             case .unsupported:
                 throw DictationError.unsupportedLanguage(VoiceLocale.normalizedIdentifier(locale.identifier))
             }
