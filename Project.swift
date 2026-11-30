@@ -14,7 +14,8 @@ let project = Project(
         disableSynthesizedResourceAccessors: true
     ),
     packages: [
-        .local(path: "HermesKit")
+        .local(path: "HermesKit"),
+        .local(path: "HermesSpeech"),
     ],
     settings: .settings(
         base: [
@@ -30,6 +31,8 @@ let project = Project(
             // Hermes instance. Ignored by the iOS SDK.
             "ENABLE_APP_SANDBOX": "YES",
             "ENABLE_OUTGOING_NETWORK_CONNECTIONS": "YES",
+            // macOS: the microphone, for dictation. Ignored by the iOS SDK.
+            "ENABLE_RESOURCE_ACCESS_AUDIO_INPUT": "YES",
             "ENABLE_HARDENED_RUNTIME": "YES",
         ].automaticCodeSigning(devTeam: developmentTeam)
     ),
@@ -45,6 +48,12 @@ let project = Project(
                 "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
                 "UILaunchScreen": [:],
                 "NSCameraUsageDescription": "Take a photo to send in a message.",
+                "NSMicrophoneUsageDescription":
+                    "Dictate messages to Hermes. Speech is transcribed on your device and never leaves it.",
+                // Only the old SFSpeechRecognizer asks for it, but it costs nothing and avoids a crash if a
+                // prompt ever appears.
+                "NSSpeechRecognitionUsageDescription":
+                    "Dictate messages to Hermes. Speech is transcribed on your device and never leaves it.",
                 // `hermes://` links, opened by the widget (`AppLink` in HermesChat).
                 "CFBundleURLTypes": [
                     [
@@ -59,6 +68,8 @@ let project = Project(
                 .package(product: "HermesAPI"),
                 .package(product: "HermesSecurity"),
                 .package(product: "HermesChat"),
+                .package(product: "HermesVoice"),
+                .package(product: "HermesSpeech"),
                 .target(name: "HermesWidget"),
             ]
         ),

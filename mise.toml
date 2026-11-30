@@ -9,8 +9,8 @@ description = "Generate the Xcode project with Tuist"
 run = "tuist install && tuist generate --no-open"
 
 [tasks.test]
-description = "Run the HermesKit package tests"
-run = "swift test --package-path HermesKit"
+description = "Run the HermesKit and HermesSpeech package tests"
+run = ["swift test --package-path HermesKit", "swift test --package-path HermesSpeech"]
 
 [tasks.build]
 description = "Build the iOS app (generic simulator destination)"

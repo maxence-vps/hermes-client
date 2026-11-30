@@ -24,6 +24,9 @@ jobs:
       - uses: actions/checkout@v7
       - name: swift test
         run: swift test --package-path HermesKit
+      # Pure parts only: the runner is a VM without speech recognition, the Apple transcriber is checked on a device.
+      - name: swift test (HermesSpeech)
+        run: swift test --package-path HermesSpeech
 
   app:
     name: App build
