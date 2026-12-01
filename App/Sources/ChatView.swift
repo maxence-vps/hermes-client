@@ -223,6 +223,13 @@ struct ChatView: View {
         // The browser starts the load when the session opens; this waits for it, or loads again if it was
         // never started. On iOS 27 a collapsed split view can skip or cancel this task, so the jump to the
         // newest line also runs when the first load lands.
+        // A conversation opened with the start of a request (a new Scheduled Task): the user completes it.
+        .onAppear {
+            if draft.isEmpty, let suggested = transcript.takeSuggestedDraft() {
+                draft = suggested
+                isComposerFocused = true
+            }
+        }
         .task(id: transcript.sessionID) {
             if transcript.state != .loaded {
                 await transcript.load()

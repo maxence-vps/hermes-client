@@ -65,6 +65,9 @@ public final class ConversationBrowser {
     /// Why the last change of project membership failed, for an alert that does not block the chat. `nil` once
     /// dismissed (`dismissProjectNotice()`).
     public private(set) var projectNotice: String?
+    /// What deleting a Scheduled Task left behind (Runs that could not be deleted), for an alert shown once the
+    /// task's screen has closed. `nil` once dismissed (`dismissTaskNotice()`).
+    public private(set) var taskNotice: String?
 
     private let sidecar: (any TurnStreaming)?
     /// Sessions created here in which no message was sent yet.
@@ -96,18 +99,16 @@ public final class ConversationBrowser {
         let runs = scheduledTasks?.runConversationIDs ?? []
         let sessions = remoteSessions.recentFirst
         guard !inProjects.isEmpty || !runs.isEmpty else { return sessions }
-        let all = remoteSessions.sessions
-        return sessions.filter { session in
-            !inProjects.contains(session.id) && !Self.isGrouped(session, runs: runs, among: all)
-        }
+        let grouped = ScheduledTask.sessionIDs(ofRuns: runs, in: remoteSessions.sessions)
+        return sessions.filter { !inProjects.contains($0.id) && !grouped.contains($0.id) }
     }
 
     /// The Runs grouped under a recurring Scheduled Task, most recent activity first, each as its most recent
     /// session (the fork that holds the reply, once replied to). Left out of Recents, still found by search.
     public var groupedRunSessions: [RemoteSession] {
         guard let runs = scheduledTasks?.runConversationIDs, !runs.isEmpty else { return [] }
-        let all = remoteSessions.sessions
-        return remoteSessions.recentFirst.filter { Self.isGrouped($0, runs: runs, among: all) }
+        let grouped = ScheduledTask.sessionIDs(ofRuns: runs, in: remoteSessions.sessions)
+        return remoteSessions.recentFirst.filter { grouped.contains($0.id) }
     }
 
     /// Whether this conversation is a Run grouped under a recurring Scheduled Task, or a reply to one. Such a
@@ -115,16 +116,6 @@ public final class ConversationBrowser {
     public func isGroupedRun(_ session: RemoteSession) -> Bool {
         guard let runs = scheduledTasks?.runConversationIDs, !runs.isEmpty else { return false }
         return Self.isGrouped(session, runs: runs, among: remoteSessions.sessions)
-    }
-
-    /// The sessions to show for the Runs of a task, in the task's order (most recent Run first): each Run as
-    /// its most recent session. A Run the loaded pages do not hold is missing until `loadRuns(of:)` ends.
-    public func runSessions(of task: RecurringTask) -> [RemoteSession] {
-        let all = remoteSessions.sessions
-        return task.runs.compactMap { run in
-            ScheduledTask.latestSession(of: run.conversationID, in: all)
-                ?? all.first { $0.id == run.conversationID }
-        }
     }
 
     /// Fetches by id the Runs of a task the loaded pages do not hold.
@@ -193,8 +184,12 @@ public final class ConversationBrowser {
     /// With a `projectID`, the session is put in that project before it opens, and opens over the project
     /// screen. If that fails, it still opens, outside any project (it is in Recents), and `projectNotice` says
     /// why. Without one, it opens outside any project and the open project closes.
+    ///
+    /// With a `draft`, the composer starts with that text; nothing is sent until the user sends it.
     @discardableResult
-    public func createConversation(inProject projectID: String? = nil) async throws -> RemoteSession {
+    public func createConversation(
+        inProject projectID: String? = nil, draft: String? = nil
+    ) async throws -> RemoteSession {
         isCreating = true
         defer { isCreating = false }
         let session = try await remoteSessions.create()
@@ -213,9 +208,67 @@ public final class ConversationBrowser {
         section = .conversations
         let transcript = remoteSessions.transcript(for: session)
         transcript.markEmpty()
+        if let draft {
+            transcript.suggestDraft(draft)
+        }
         watch(transcript)
         openedRemote = transcript
         return session
+    }
+
+    /// Opens a new conversation, among the conversations, whose composer holds the start of a request for a
+    /// recurring Scheduled Task. The agent creates the task from the message the user sends.
+    @discardableResult
+    public func startScheduledTaskConversation() async throws -> RemoteSession {
+        try await createConversation(draft: ScheduledTask.newTaskDraft)
+    }
+
+    /// Deletes a recurring Scheduled Task and its Runs on the instance, closes its screen, and reloads the
+    /// conversations (the Runs that could not be deleted are back in Recents). Throws `ScheduledTaskError`; a
+    /// task already gone closes its screen too.
+    @discardableResult
+    public func deleteTask(_ taskID: String) async throws -> ScheduledTaskDeletion {
+        guard let scheduledTasks else { throw ScheduledTaskError.taskNotFound }
+        defer {
+            if openedTaskID == taskID, scheduledTasks.task(id: taskID) == nil {
+                openedTaskID = nil
+            }
+        }
+        if let openedRemote, section == .scheduledTasks, openedTaskID == taskID {
+            openedRemote.stop()
+            self.openedRemote = nil
+        }
+        let deletion = try await scheduledTasks.delete(taskID)
+        if deletion.runsNotDeleted > 0 {
+            let runs = deletion.runsNotDeleted == 1 ? "1 Run" : "\(deletion.runsNotDeleted) Runs"
+            taskNotice = "The task is deleted, but \(runs) could not be: they are back in Recents."
+        }
+        await remoteSessions.reload()
+        return deletion
+    }
+
+    /// Clears `taskNotice` once the alert is dismissed.
+    public func dismissTaskNotice() {
+        taskNotice = nil
+    }
+
+    /// Deletes one Run of a recurring Scheduled Task: its session and the conversations made by replying to it
+    /// (its forks), so that it does not come back as an older version of itself. The task and its other Runs
+    /// stay.
+    public func deleteRun(_ run: TaskRun) async throws {
+        let all = remoteSessions.sessions
+        let forks = all.filter {
+            $0.id != run.conversationID && ScheduledTask.runID(of: $0, in: all) == run.conversationID
+        }
+        for fork in forks {
+            try await deleteSession(fork.id)
+        }
+        do {
+            try await deleteSession(run.conversationID)
+        } catch let error as HermesAPIError where error == .notFound {
+            // Already gone from the instance: only the task still named it.
+        }
+        scheduledTasks?.forgetRun(run.conversationID)
     }
 
     /// Shows an empty conversation in no project, for a link into the app (the widget). The open conversation

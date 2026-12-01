@@ -56,13 +56,13 @@ struct ConversationBrowserScheduledTasksTests {
         #expect(browser.groupedRunSessions.map(\.id) == ["run2", "fork1"])
     }
 
-    @Test("the sessions of a task's Runs follow the task's order, each as its most recent session")
+    @Test("each Run shows as its most recent session: the fork that holds the reply, once replied to")
     func runSessions() async throws {
         let browser = makeBrowser()
         await browser.reloadSessions()
         let task = try #require(browser.scheduledTasks?.task(id: "mail"))
 
-        #expect(browser.runSessions(of: task).map(\.id) == ["run2", "fork1"])
+        #expect(task.runs.map { browser.session(for: $0)?.id } == ["run2", "fork1"])
     }
 
     @Test("a grouped Run and the reply to it cannot go in a project; other conversations can")
@@ -268,5 +268,93 @@ struct ConversationBrowserTaskNavigationTests {
         try await browser.createConversation()
 
         #expect(browser.section == .conversations)
+    }
+}
+
+@MainActor
+@Suite("ConversationBrowser managing scheduled tasks")
+struct ConversationBrowserTaskManagingTests {
+    private static let cronPrompt = "[IMPORTANT: You are running as a scheduled cron job. DELIVERY: …]\n\nSummarise"
+
+    private static let sessions = [
+        RemoteSession(id: "chat", title: "Alpha", lastActive: Date(timeIntervalSince1970: 900), source: "api_server"),
+        RemoteSession(id: "run2", title: "Morning mail", lastActive: Date(timeIntervalSince1970: 800), source: "cron", preview: cronPrompt),
+        RemoteSession(
+            id: "fork1", title: "Morning mail #2", lastActive: Date(timeIntervalSince1970: 700), source: "api_server",
+            parentSessionID: "run1", preview: cronPrompt
+        ),
+        RemoteSession(id: "run1", title: "Morning mail", lastActive: Date(timeIntervalSince1970: 600), source: "cron", preview: cronPrompt),
+    ]
+
+    private static let mail = RecurringTask(
+        id: "mail", name: "Morning mail", runs: [TaskRun(conversationID: "run2"), TaskRun(conversationID: "run1")]
+    )
+
+    private func makeBrowser() -> (ConversationBrowser, FakeInstance, FakeScheduledTaskStore) {
+        let instance = FakeInstance(sessions: Self.sessions)
+        let store = FakeScheduledTaskStore(tasks: [Self.mail])
+        let browser = ConversationBrowser(
+            remoteSessions: RemoteSessionList(source: instance),
+            scheduledTasks: ScheduledTaskList(store: store, cache: FakeRunGroupingCache())
+        )
+        return (browser, instance, store)
+    }
+
+    @Test("a new task starts as a conversation whose composer holds the start of the request")
+    func newTask() async throws {
+        let (browser, _, _) = makeBrowser()
+        await browser.reloadSessions()
+        browser.showScheduledTasks()
+
+        try await browser.startScheduledTaskConversation()
+
+        #expect(browser.section == .conversations)
+        let transcript = try #require(browser.openedRemote)
+        #expect(!transcript.hasSent)
+        #expect(transcript.takeSuggestedDraft() == "Schedule a recurring task: ")
+        // Taken once: coming back to the conversation does not put it in the composer again.
+        #expect(transcript.takeSuggestedDraft() == nil)
+    }
+
+    @Test("deleting a single Run deletes its session and the replies to it; the task and its other Runs stay")
+    func deleteRun() async throws {
+        let (browser, instance, _) = makeBrowser()
+        await browser.reloadSessions()
+        let task = try #require(browser.scheduledTasks?.task(id: "mail"))
+        let run = try #require(task.runs.last)
+
+        try await browser.deleteRun(run)
+
+        #expect(Set(await instance.deleted) == ["fork1", "run1"])
+        #expect(browser.scheduledTasks?.task(id: "mail")?.runs.map(\.conversationID) == ["run2"])
+        #expect(browser.recentSessions.map(\.id) == ["chat"])
+    }
+
+    @Test("deleting a task closes its screen and its Run, and removes it from the list")
+    func deleteTask() async throws {
+        let (browser, _, store) = makeBrowser()
+        await browser.reloadSessions()
+        browser.openTask("mail")
+        #expect(browser.openSession("run2", inTask: "mail"))
+
+        let deletion = try await browser.deleteTask("mail")
+
+        #expect(deletion.runsDeleted == 2)
+        #expect(browser.taskNotice == nil)
+        #expect(await store.calls.last == .delete("mail"))
+        #expect(browser.openedTaskID == nil)
+        #expect(browser.openedRemote == nil)
+        #expect(browser.scheduledTasks?.tasks.isEmpty == true)
+    }
+
+    @Test("a task that was already gone closes its screen too")
+    func deleteGoneTask() async {
+        let (browser, _, store) = makeBrowser()
+        await browser.reloadSessions()
+        browser.openTask("mail")
+        await store.set([])
+
+        await #expect(throws: ScheduledTaskError.taskNotFound) { try await browser.deleteTask("mail") }
+        #expect(browser.openedTaskID == nil)
     }
 }

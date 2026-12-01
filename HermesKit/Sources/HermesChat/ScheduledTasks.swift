@@ -21,6 +21,10 @@ public enum ScheduledTask {
     /// The marker of sidecars before the vocabulary changed: still in conversations stored then.
     static let legacyDeliveryPrefix = "[SCHEDULED REMINDER"
 
+    /// What the composer holds when the user asks for a new recurring task from the Scheduled Tasks: the start
+    /// of the request, for them to complete. The agent creates the task from the message; the app has no form.
+    public static let newTaskDraft = "Schedule a recurring task: "
+
     /// What a task without a name is called.
     public static let placeholderName = "Scheduled task"
 
@@ -86,6 +90,18 @@ public enum ScheduledTask {
     /// forks (a fork whose parent is not in `sessions` names that parent). `nil` when it is not a Run.
     public static func runID(of session: RemoteSession, in sessions: [RemoteSession]) -> String? {
         Chains(sessions).runKey(of: session)
+    }
+
+    /// The ids of the sessions, among `sessions`, that belong to one of these Runs: the Runs themselves and
+    /// their forks. The fork chains are walked once for the whole list.
+    public static func sessionIDs(ofRuns runIDs: Set<String>, in sessions: [RemoteSession]) -> Set<String> {
+        guard !runIDs.isEmpty else { return [] }
+        let chains = Chains(sessions)
+        return Set(
+            sessions.lazy
+                .filter { runIDs.contains($0.id) || chains.runKey(of: $0).map(runIDs.contains) == true }
+                .map(\.id)
+        )
     }
 
     /// `true` when `lhs` was active after `rhs`. Sessions without a date count as the oldest; ties go to the

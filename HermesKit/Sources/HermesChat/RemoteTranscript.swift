@@ -99,6 +99,9 @@ public final class RemoteTranscript: Identifiable {
     public private(set) var activeSessionID: String
     /// `false` while the active session refuses API messages: the next `send(_:images:)` forks it first.
     public private(set) var acceptsMessages: Bool
+    /// A text to put in the composer when this conversation first shows, for the user to complete and send:
+    /// nothing is sent on its own. The view takes it once (`takeSuggestedDraft()`).
+    public private(set) var suggestedDraft: String?
     /// Called on the main actor with the new session after a fork.
     var onFork: (@MainActor (RemoteSession) -> Void)?
     /// Called on the main actor when a reply stops streaming, whatever the outcome. The instance may have
@@ -182,6 +185,17 @@ public final class RemoteTranscript: Identifiable {
     public func update(from session: RemoteSession) {
         guard session.id == activeSessionID, let newTitle = session.title, !newTitle.isEmpty else { return }
         title = hidesCronPrompt ? newTitle.withoutForkNumber : newTitle
+    }
+
+    /// Sets the text the composer starts with.
+    public func suggestDraft(_ text: String) {
+        suggestedDraft = text
+    }
+
+    /// The suggested draft, which is then forgotten: the composer takes it once.
+    public func takeSuggestedDraft() -> String? {
+        defer { suggestedDraft = nil }
+        return suggestedDraft
     }
 
     /// Marks a session just created in the app: there is nothing to load.
