@@ -17,7 +17,7 @@ struct NewConversationWidget: Widget {
             NewConversationWidgetView()
                 .widgetURL(AppLink.newConversation.url)
                 .containerBackground(for: .widget) {
-                    Color.black
+                    Color(red: 0x0F / 255, green: 0x1F / 255, blue: 0x17 / 255)
                 }
         }
         .configurationDisplayName("New Conversation")
@@ -55,8 +55,10 @@ struct Provider: TimelineProvider {
 struct NewConversationWidgetView: View {
     @Environment(\.widgetFamily) private var family
 
-    /// The app's accent colour (`AccentColor` in the app's assets).
-    private static let accent = Color(red: 0.980, green: 0.443, blue: 0.047)
+    /// The app's palette (`Theme` in the app target, which the widget does not share): the sage accent and the
+    /// forest background.
+    private static let accent = Color(red: 0x6B / 255, green: 0x7F / 255, blue: 0x67 / 255)
+    private static let text = Color(red: 0xC7 / 255, green: 0xCB / 255, blue: 0xB8 / 255)
 
     var body: some View {
         switch family {
@@ -80,7 +82,7 @@ struct NewConversationWidgetView: View {
                     .foregroundStyle(.secondary)
                 Text("New conversation")
                     .font(.headline)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Self.text)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
