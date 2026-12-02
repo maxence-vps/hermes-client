@@ -18,6 +18,7 @@ struct ContentView: View {
                 SettingsView(appState: appState)
             }
         }
+        .themed()
         .environment(\.voiceService, voice)
         // Tells the router which conversation this window shows, so that no banner announces it.
         .onAppear(perform: registerWindow)

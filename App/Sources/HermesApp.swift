@@ -15,7 +15,7 @@ struct HermesApp: App {
             ContentView()
                 .environment(appDelegate.router)
                 .environment(\.pushRegistration, appDelegate.push)
-                // The app is designed for a dark background (the icon and accent colour are tuned for it).
+                // The app is designed for a dark background (the palette in `Theme` is dark only).
                 .preferredColorScheme(.dark)
                 // macOS: a `hermes://` link (the widget) goes to the open window instead of opening a new one.
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])

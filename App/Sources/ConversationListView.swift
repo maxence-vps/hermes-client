@@ -475,7 +475,7 @@ struct RowActions: ViewModifier {
             .swipeActions(edge: .trailing) {
                 Button("Delete", systemImage: "trash", role: .destructive, action: onDelete)
                 Button("Rename", systemImage: "pencil", action: onRename)
-                    .tint(.indigo)
+                    .tint(Theme.fill)
             }
     }
 }
