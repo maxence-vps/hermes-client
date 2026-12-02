@@ -92,7 +92,7 @@ struct ChatComposer: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .background(alignment: .top) { measurementProbe }
-        .glassEffect(.regular, in: .rect(cornerRadius: 28))
+        .glassEffect(.regular.tint(Theme.surface.opacity(0.6)), in: .rect(cornerRadius: 28))
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
         .animation(.spring(duration: 0.28, bounce: 0.12), value: isExpanded)
@@ -207,12 +207,12 @@ private struct ComposerCircleButton: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: size * 0.42, weight: .semibold))
-                .foregroundStyle(prominent ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                .foregroundStyle(prominent ? Theme.onFill : Theme.textPrimary)
                 .frame(width: size, height: size)
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
-        .glassEffect(prominent ? .regular.tint(.accentColor).interactive() : .regular.interactive(), in: .circle)
+        .glassEffect(prominent ? .regular.tint(Theme.fill).interactive() : .regular.interactive(), in: .circle)
         .opacity(isEnabled ? 1 : 0.4)
         .accessibilityLabel(title)
     }
@@ -330,7 +330,7 @@ struct ComposerStatus<Content: View>: View {
         .multilineTextAlignment(.center)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .glassEffect(.regular, in: .rect(cornerRadius: 16))
+        .glassEffect(.regular.tint(Theme.surface.opacity(0.6)), in: .rect(cornerRadius: 16))
         .padding(.horizontal, 12)
     }
 }

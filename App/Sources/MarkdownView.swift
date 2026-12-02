@@ -89,7 +89,7 @@ private struct CodeBlockView: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private func copyToPasteboard(_ text: String) {
@@ -152,7 +152,7 @@ private struct TableBlockView: View {
             }
             .padding(12)
         }
-        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private func cellView(_ cell: String, column: Int) -> some View {

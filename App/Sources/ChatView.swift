@@ -509,7 +509,7 @@ struct MessageRow: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
-                    .background(.primary.opacity(0.12), in: .rect(cornerRadius: 22, style: .continuous))
+                    .background(Theme.fill, in: .rect(cornerRadius: 22, style: .continuous))
                 }
                 if line.isQueued {
                     HStack(spacing: 4) {
