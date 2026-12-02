@@ -22,6 +22,7 @@ struct FullTextButton: View {
         .buttonStyle(.borderless)
         .sheet(isPresented: $isShowing) {
             FullTextSheet(text: text)
+                .themedSheet()
         }
     }
 }

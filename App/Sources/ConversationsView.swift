@@ -96,6 +96,7 @@ struct ConversationsView: View {
         .onChange(of: opensLinks) { takeLink() }
         .sheet(isPresented: $isShowingSettings) {
             SettingsView(appState: appState, canCancel: true)
+                .themedSheet()
         }
         .alert(
             "Something went wrong",

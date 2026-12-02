@@ -19,36 +19,39 @@ struct VoiceLanguageView: View {
 
     var body: some View {
         List {
-            Section {
-                Button {
-                    voice.setLanguage(.automatic)
-                } label: {
-                    row(
-                        title: "Automatic", detail: automaticName.map { "Currently \($0)" },
-                        isSelected: voice.languageSetting.identifier == nil)
-                }
-            } footer: {
-                Text("Uses the first language of your device's language list that dictation supports.")
-            }
-
-            Section {
-                if isLoading {
-                    ProgressView()
-                }
-                ForEach(languages) { language in
+            Group {
+                Section {
                     Button {
-                        voice.setLanguage(VoiceLanguageSetting(identifier: language.id))
+                        voice.setLanguage(.automatic)
                     } label: {
                         row(
-                            title: language.name, detail: language.isInstalled ? "Downloaded" : nil,
-                            isSelected: voice.languageSetting.identifier == language.id)
+                            title: "Automatic", detail: automaticName.map { "Currently \($0)" },
+                            isSelected: voice.languageSetting.identifier == nil)
                     }
+                } footer: {
+                    Text("Uses the first language of your device's language list that dictation supports.")
                 }
-            } header: {
-                Text("Languages")
-            } footer: {
-                Text("A language that isn't downloaded yet is downloaded the first time you dictate in it.")
+
+                Section {
+                    if isLoading {
+                        ProgressView()
+                    }
+                    ForEach(languages) { language in
+                        Button {
+                            voice.setLanguage(VoiceLanguageSetting(identifier: language.id))
+                        } label: {
+                            row(
+                                title: language.name, detail: language.isInstalled ? "Downloaded" : nil,
+                                isSelected: voice.languageSetting.identifier == language.id)
+                        }
+                    }
+                } header: {
+                    Text("Languages")
+                } footer: {
+                    Text("A language that isn't downloaded yet is downloaded the first time you dictate in it.")
+                }
             }
+            .listRowBackground(Theme.surface)
         }
         .navigationTitle("Voice language")
         .task { await load() }

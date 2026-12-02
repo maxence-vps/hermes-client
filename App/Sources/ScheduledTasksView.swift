@@ -204,8 +204,11 @@ struct ScheduledTaskView: View {
         Group {
             if let task {
                 List {
-                    scheduleSection(task)
-                    runsSection(task)
+                    Group {
+                        scheduleSection(task)
+                        runsSection(task)
+                    }
+                    .listRowBackground(Theme.surface)
                 }
                 .refreshable { await browser.reloadScheduledTasks() }
                 .navigationTitle(task.name.isEmpty ? ScheduledTask.placeholderName : task.name)
@@ -224,6 +227,7 @@ struct ScheduledTaskView: View {
                 }
                 .sheet(isPresented: $isEditing) {
                     TaskEditView(task: task, list: browser.scheduledTasks) { isGone = true }
+                        .themedSheet()
                 }
                 .confirmationDialog(
                     "Delete “\(task.name)”?", isPresented: $isConfirmingDelete, titleVisibility: .visible
@@ -490,28 +494,31 @@ struct TaskEditView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Name") {
-                    TextField("Name", text: $draft.name)
-                }
-                Section("Prompt") {
-                    TextEditor(text: $draft.prompt)
-                        .frame(minHeight: 110)
-                }
-                Section {
-                    Picker("Repeats", selection: $kind) {
-                        ForEach(Kind.allCases) { Text($0.rawValue).tag($0) }
+                Group {
+                    Section("Name") {
+                        TextField("Name", text: $draft.name)
                     }
-                    scheduleFields
-                } header: {
-                    Text("Schedule")
-                } footer: {
-                    if let refusal {
-                        Label(refusal, systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.red)
-                    } else {
-                        Text(choice.words)
+                    Section("Prompt") {
+                        TextEditor(text: $draft.prompt)
+                            .frame(minHeight: 110)
+                    }
+                    Section {
+                        Picker("Repeats", selection: $kind) {
+                            ForEach(Kind.allCases) { Text($0.rawValue).tag($0) }
+                        }
+                        scheduleFields
+                    } header: {
+                        Text("Schedule")
+                    } footer: {
+                        if let refusal {
+                            Label(refusal, systemImage: "exclamationmark.triangle")
+                                .foregroundStyle(.red)
+                        } else {
+                            Text(choice.words)
+                        }
                     }
                 }
+                .listRowBackground(Theme.surface)
             }
             .formStyle(.grouped)
             .navigationTitle("Modify Task")

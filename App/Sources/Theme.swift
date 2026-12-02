@@ -47,6 +47,14 @@ extension View {
         self
             .tint(Theme.accent)
             .foregroundStyle(Theme.textPrimary)
+            // Lists and forms draw the window background instead of the system's grouped grey.
+            .scrollContentBackground(.hidden)
             .background(Theme.background.ignoresSafeArea())
+    }
+
+    /// The background of a sheet. A sheet is a separate presentation: it inherits the tint and the text colour,
+    /// not the background.
+    func themedSheet() -> some View {
+        presentationBackground(Theme.background)
     }
 }

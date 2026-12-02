@@ -216,6 +216,7 @@ struct ChatView: View {
                 canAddPhoto: pending.entries.count < RemoteTranscript.maxImagesPerMessage,
                 onPhotoTaken: addCameraPhoto
             )
+            .themedSheet()
         }
         .onChange(of: pickerItems) { _, items in
             loadPicked(items)

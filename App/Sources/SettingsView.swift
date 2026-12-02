@@ -28,78 +28,81 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("https://hermes.example.test", text: $baseURL)
-                        .urlEntry()
-                        .autocorrectionDisabled()
-                } header: {
-                    Text("Instance")
-                } footer: {
-                    Text("The base URL of your Hermes instance.")
-                }
-
-                Section {
-                    TextField("/sidecar (optional)", text: $sidecarURL)
-                        .urlEntry()
-                        .autocorrectionDisabled()
-                } header: {
-                    Text("Sidecar")
-                } footer: {
-                    Text("Optional. Where hermes-sidecar is served: a path on the instance URL (for example /sidecar) or a full URL. It uses the same API key. Leave empty if you don't run it.")
-                }
-
-                Section {
-                    SecureField("API key", text: $apiKey)
-                        .noAutocapitalization()
-                        .autocorrectionDisabled()
-                } header: {
-                    Text("API key")
-                } footer: {
-                    Text("Stored on this device. The key gives shell access to the server: never share it.")
-                }
-
-                if let voice {
+                Group {
                     Section {
-                        NavigationLink {
-                            VoiceLanguageView(voice: voice)
-                        } label: {
-                            LabeledContent("Voice language") { VoiceLanguageSummary(voice: voice) }
-                        }
+                        TextField("https://hermes.example.test", text: $baseURL)
+                            .urlEntry()
+                            .autocorrectionDisabled()
                     } header: {
-                        Text("Voice")
+                        Text("Instance")
                     } footer: {
-                        Text("The language you dictate in. It changes at once and is not part of the connection settings above.")
+                        Text("The base URL of your Hermes instance.")
                     }
-                }
 
-                Section {
-                    Button("Test connection", action: testConnection)
-                        .disabled(isTesting)
-                    if isTesting {
-                        ProgressView()
-                    }
-                    if let testReport {
-                        if let message = testReport.hermesMessage {
-                            TestResultLabel(message: message, succeeded: testReport.hermes.isSuccess)
-                        }
-                        if let message = testReport.sidecarMessage {
-                            TestResultLabel(message: message, succeeded: testReport.sidecar?.isSuccess == true)
-                        }
-                    }
-                } footer: {
-                    Text("Checks Hermes with the URL and key typed above, and the sidecar when one is filled in. Nothing is saved.")
-                }
-
-                // Only in a build that can receive pushes, and once a sidecar is saved: it sends them.
-                if let push, appState.settings?.sidecarURL != nil {
-                    NotificationsSection(push: push)
-                }
-
-                if let errorMessage {
                     Section {
-                        Text(errorMessage).foregroundStyle(.red)
+                        TextField("/sidecar (optional)", text: $sidecarURL)
+                            .urlEntry()
+                            .autocorrectionDisabled()
+                    } header: {
+                        Text("Sidecar")
+                    } footer: {
+                        Text("Optional. Where hermes-sidecar is served: a path on the instance URL (for example /sidecar) or a full URL. It uses the same API key. Leave empty if you don't run it.")
+                    }
+
+                    Section {
+                        SecureField("API key", text: $apiKey)
+                            .noAutocapitalization()
+                            .autocorrectionDisabled()
+                    } header: {
+                        Text("API key")
+                    } footer: {
+                        Text("Stored on this device. The key gives shell access to the server: never share it.")
+                    }
+
+                    if let voice {
+                        Section {
+                            NavigationLink {
+                                VoiceLanguageView(voice: voice)
+                            } label: {
+                                LabeledContent("Voice language") { VoiceLanguageSummary(voice: voice) }
+                            }
+                        } header: {
+                            Text("Voice")
+                        } footer: {
+                            Text("The language you dictate in. It changes at once and is not part of the connection settings above.")
+                        }
+                    }
+
+                    Section {
+                        Button("Test connection", action: testConnection)
+                            .disabled(isTesting)
+                        if isTesting {
+                            ProgressView()
+                        }
+                        if let testReport {
+                            if let message = testReport.hermesMessage {
+                                TestResultLabel(message: message, succeeded: testReport.hermes.isSuccess)
+                            }
+                            if let message = testReport.sidecarMessage {
+                                TestResultLabel(message: message, succeeded: testReport.sidecar?.isSuccess == true)
+                            }
+                        }
+                    } footer: {
+                        Text("Checks Hermes with the URL and key typed above, and the sidecar when one is filled in. Nothing is saved.")
+                    }
+
+                    // Only in a build that can receive pushes, and once a sidecar is saved: it sends them.
+                    if let push, appState.settings?.sidecarURL != nil {
+                        NotificationsSection(push: push)
+                    }
+
+                    if let errorMessage {
+                        Section {
+                            Text(errorMessage).foregroundStyle(.red)
+                        }
                     }
                 }
+                .listRowBackground(Theme.surface)
             }
             .navigationTitle("Settings")
             .toolbar {
