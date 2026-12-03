@@ -25,6 +25,9 @@ public struct TranscriptLine: Identifiable, Equatable, Sendable {
     /// `true` for the notice of a Run delivered into the conversation (see `ScheduledTask.deliveredRun`): the
     /// agent's reply right below gives its result, so the notice has no details to show.
     public let isDeliveredRun: Bool
+    /// The Approvals of this reply: commands Hermes holds until the user answers. They show after the steps,
+    /// where the tool is blocked. Empty for any message that had none.
+    public var approvals: [ApprovalEntry]
 
     public init(
         id: String,
@@ -35,7 +38,8 @@ public struct TranscriptLine: Identifiable, Equatable, Sendable {
         notice: String? = nil,
         steps: [ActivityStep] = [],
         isQueued: Bool = false,
-        isDeliveredRun: Bool = false
+        isDeliveredRun: Bool = false,
+        approvals: [ApprovalEntry] = []
     ) {
         self.id = id
         self.role = role
@@ -46,6 +50,7 @@ public struct TranscriptLine: Identifiable, Equatable, Sendable {
         self.steps = steps
         self.isQueued = isQueued
         self.isDeliveredRun = isDeliveredRun
+        self.approvals = approvals
     }
 
     /// `true` for a line that only shows what the agent did, with no message text.
@@ -432,6 +437,11 @@ public final class RemoteTranscript: Identifiable {
         sendError = nil
         let replyID = "local-assistant-\(UUID().uuidString)"
         lines.append(TranscriptLine(id: replyID, role: "assistant", text: "", date: nil))
+        // The pending Approval comes from the status even when the turn's `approval.request` was missed. The
+        // replay then brings the same request again: it is the same entry.
+        if let approval = status.pendingApproval {
+            addApproval(approval, to: replyID)
+        }
         let taskID = UUID()
         let stream = Task {
             await self.follow(
@@ -642,6 +652,10 @@ public final class RemoteTranscript: Identifiable {
             switch end {
             case .finished:
                 StreamDiagnostics.log("\(tag) stream ended")
+                // A stream that ended because the user stopped following says nothing about the turn.
+                if !Task.isCancelled {
+                    settleApprovals(of: replyID)
+                }
                 tidy(replyID)
                 return
             case .cancelled:
@@ -683,13 +697,16 @@ public final class RemoteTranscript: Identifiable {
                     needsRefresh = turnExisted
                     tidy(replyID)
                     return
-                case .success(true)?:
+                case .success(let status)? where status.isActive:
                     StreamDiagnostics.log("\(tag) turn still runs, attaching again")
                     reattachments += 1
                     knownTurn = true
                     resetReply(id: replyID)
+                    if let approval = status.pendingApproval {
+                        addApproval(approval, to: replyID)
+                    }
                     events = await sidecar.attachStream(sessionID: activeSessionID)
-                case .success(false)?:
+                case .success?:
                     if turnExisted {
                         StreamDiagnostics.log("\(tag) turn ended, reading the stored reply")
                         await reloadAfterTurn(replyID: replyID, userLineID: userLineID)
@@ -706,7 +723,7 @@ public final class RemoteTranscript: Identifiable {
 
     /// Whether the turn of the active session still runs, from the sidecar: tried once, then once more after each
     /// of `statusRetryDelays`. `nil` when cancelled; the last error when every try failed.
-    private func turnIsActive(_ sidecar: any TurnStreaming) async -> Result<Bool, HermesAPIError>? {
+    private func turnIsActive(_ sidecar: any TurnStreaming) async -> Result<SidecarStreamStatus, HermesAPIError>? {
         var lastError = HermesAPIError.network
         for delay in [Duration.zero] + statusRetryDelays {
             if delay > .zero {
@@ -717,7 +734,7 @@ public final class RemoteTranscript: Identifiable {
                 }
             }
             do {
-                return .success(try await sidecar.activeStreamStatus(sessionID: activeSessionID).isActive)
+                return .success(try await sidecar.activeStreamStatus(sessionID: activeSessionID))
             } catch is CancellationError {
                 return nil
             } catch {
@@ -744,7 +761,8 @@ public final class RemoteTranscript: Identifiable {
         let line = lines[index]
         lines[index] = TranscriptLine(
             id: line.id, role: line.role, text: "", date: line.date,
-            images: line.images, notice: line.notice, steps: [], isQueued: line.isQueued
+            images: line.images, notice: line.notice, steps: [], isQueued: line.isQueued,
+            approvals: line.approvals
         )
     }
 
@@ -757,7 +775,7 @@ public final class RemoteTranscript: Identifiable {
             }
         }
         if let index = lines.firstIndex(where: { $0.id == replyID }), lines[index].text.isEmpty,
-           lines[index].steps.isEmpty
+           lines[index].steps.isEmpty, lines[index].approvals.isEmpty
         {
             lines.remove(at: index)
         }
@@ -809,9 +827,13 @@ public final class RemoteTranscript: Identifiable {
                         lines[index].isQueued = false
                     }
                     addThinking(text, to: replyID)
-                case .approvalRequested, .approvalResolved:
-                    // The transcript shows approvals from the next layer on.
-                    break
+                case .approvalRequested(let approval):
+                    if let userLineID, let index = lines.firstIndex(where: { $0.id == userLineID }) {
+                        lines[index].isQueued = false
+                    }
+                    addApproval(approval, to: replyID)
+                case .approvalResolved(let requestID, let resolution):
+                    resolveApproval(requestID, as: resolution)
                 case .finished:
                     break
                 }
@@ -874,7 +896,100 @@ public final class RemoteTranscript: Identifiable {
         let line = lines[index]
         lines[index] = TranscriptLine(
             id: line.id, role: line.role, text: update(line.text), date: line.date,
-            images: line.images, notice: line.notice, steps: line.steps, isQueued: line.isQueued
+            images: line.images, notice: line.notice, steps: line.steps, isQueued: line.isQueued,
+            approvals: line.approvals
         )
+    }
+
+    // MARK: Approvals
+
+    /// Answers the Approval `requestID` with `choice`, through the sidecar. Does nothing for an unknown request,
+    /// one already answered or over, or a choice the request did not offer.
+    ///
+    /// The entry shows `sending` at once. A `200` leaves it there until `approval.resolved` arrives, or settles
+    /// it to the answer when no stream is following the turn. An answer that comes back already resolved (or
+    /// for a turn no longer waiting) shows `elsewhere`, not an error. Any other failure moves it to `failed`,
+    /// with its choices kept, so that the user can try again. An `approval.resolved` that arrives while the
+    /// answer is in flight wins.
+    public func answerApproval(_ requestID: String, choice: ApprovalChoice) async {
+        guard let sidecar, let entry = approvalEntry(requestID), entry.canAnswer,
+              entry.approval.choices.contains(choice)
+        else { return }
+        let previous = entry.state
+        setApproval(requestID, to: .sending(choice))
+        do {
+            try await sidecar.answerApproval(sessionID: activeSessionID, requestID: requestID, choice: choice)
+            if !isSending {
+                finishApproval(requestID, from: .sending(choice), to: .resolved(ApprovalEntry.resolution(of: choice)))
+            }
+        } catch is CancellationError {
+            finishApproval(requestID, from: .sending(choice), to: previous)
+        } catch let error as ApprovalError where error == .alreadyResolved || error == .notActive {
+            finishApproval(requestID, from: .sending(choice), to: .resolved(.elsewhere))
+        } catch {
+            StreamDiagnostics.log("transcript \(activeSessionID): approval answer failed: \(StreamDiagnostics.describe(error))")
+            finishApproval(requestID, from: .sending(choice), to: .failed)
+        }
+    }
+
+    private func approvalEntry(_ requestID: String) -> ApprovalEntry? {
+        for line in lines {
+            if let entry = line.approvals.first(where: { $0.id == requestID }) {
+                return entry
+            }
+        }
+        return nil
+    }
+
+    private func setApproval(_ requestID: String, to state: ApprovalState) {
+        for index in lines.indices {
+            if let position = lines[index].approvals.firstIndex(where: { $0.id == requestID }) {
+                lines[index].approvals[position].state = state
+                return
+            }
+        }
+    }
+
+    /// Moves the entry to `state` only if it is still in `expected`: an event or another answer that came
+    /// meanwhile wins.
+    private func finishApproval(_ requestID: String, from expected: ApprovalState, to state: ApprovalState) {
+        guard approvalEntry(requestID)?.state == expected else { return }
+        setApproval(requestID, to: state)
+    }
+
+    /// Adds the Approval to the reply, unless the transcript already has it: a replayed `approval.request`, or
+    /// one that comes after the status check named it, is the same entry and keeps its state.
+    private func addApproval(_ approval: Approval, to replyID: String) {
+        guard approvalEntry(approval.requestID) == nil,
+              let index = lines.firstIndex(where: { $0.id == replyID })
+        else { return }
+        lines[index].approvals.append(ApprovalEntry(approval: approval))
+    }
+
+    /// Takes an `approval.resolved` into the entry, whatever its state, unless it is over already. The sidecar
+    /// does not always know the choice: the one just sent fills it in.
+    private func resolveApproval(_ requestID: String, as resolution: ApprovalResolution) {
+        guard let entry = approvalEntry(requestID), !entry.isResolved else { return }
+        if case .allowed(nil) = resolution, case .sending(let choice) = entry.state {
+            setApproval(requestID, to: .resolved(.allowed(choice)))
+        } else {
+            setApproval(requestID, to: .resolved(resolution))
+        }
+    }
+
+    /// The turn ended: what the reply still waits on is over. An answer on its way counts as given; anything
+    /// else was resolved without the app being told.
+    private func settleApprovals(of replyID: String) {
+        guard let index = lines.firstIndex(where: { $0.id == replyID }) else { return }
+        for position in lines[index].approvals.indices {
+            switch lines[index].approvals[position].state {
+            case .sending(let choice):
+                lines[index].approvals[position].state = .resolved(ApprovalEntry.resolution(of: choice))
+            case .pending, .failed:
+                lines[index].approvals[position].state = .resolved(.elsewhere)
+            case .resolved:
+                break
+            }
+        }
     }
 }
