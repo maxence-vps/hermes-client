@@ -809,6 +809,9 @@ public final class RemoteTranscript: Identifiable {
                         lines[index].isQueued = false
                     }
                     addThinking(text, to: replyID)
+                case .approvalRequested, .approvalResolved:
+                    // The transcript shows approvals from the next layer on.
+                    break
                 case .finished:
                     break
                 }
