@@ -19,10 +19,31 @@ actor ApprovalFakeSidecar: TurnStreaming {
     private var continuation: AsyncThrowingStream<SessionChatEvent, any Error>.Continuation?
     private(set) var answers: [Answer] = []
     private(set) var attached = 0
+    /// What the transcript asked the sidecar, in order: `stop`, `send:<message>`.
+    private(set) var calls: [String] = []
+    private var stopResults: [Result<Void, StopTurnError>] = []
+    private var finishesOnStop = true
 
     init(status: SidecarStreamStatus, results: [Result<Void, ApprovalError>] = []) {
         self.status = status
         self.results = results
+    }
+
+    /// Scripts the answers to `stopTurn`; once empty, a stop succeeds. With `finishingTurn`, a stop ends the
+    /// attached stream, as a real stop ends the turn.
+    func setStop(_ results: [Result<Void, StopTurnError>], finishingTurn: Bool = true) {
+        stopResults = results
+        finishesOnStop = finishingTurn
+    }
+
+    func stopTurn(sessionID: String) async throws {
+        calls.append("stop")
+        if !stopResults.isEmpty {
+            try stopResults.removeFirst().get()
+        }
+        if finishesOnStop {
+            finish()
+        }
     }
 
     func setBeforeAnswerReturns(_ hook: @escaping @Sendable () async -> Void) {
@@ -36,7 +57,8 @@ actor ApprovalFakeSidecar: TurnStreaming {
     func streamChat(
         sessionID: String, message: String, images: [ImageAttachment]
     ) -> AsyncThrowingStream<SessionChatEvent, any Error> {
-        AsyncThrowingStream { $0.finish() }
+        calls.append("send:\(message)")
+        return AsyncThrowingStream { $0.finish() }
     }
 
     func attachStream(sessionID: String) -> AsyncThrowingStream<SessionChatEvent, any Error> {
@@ -79,8 +101,13 @@ struct RemoteTranscriptApprovalTests {
         Approval(requestID: id, command: command, description: "recursive delete", choices: choices)
     }
 
-    private func open(_ sidecar: ApprovalFakeSidecar) async -> RemoteTranscript {
-        let transcript = RemoteTranscript(sessionID: "s1", title: nil, source: RunningTurnSource(), sidecar: sidecar)
+    private func open(
+        _ sidecar: ApprovalFakeSidecar, stopTimeout: Duration = .seconds(10)
+    ) async -> RemoteTranscript {
+        let transcript = RemoteTranscript(
+            sessionID: "s1", title: nil, source: RunningTurnSource(), sidecar: sidecar,
+            stopTimeout: stopTimeout, stopPollInterval: .milliseconds(10)
+        )
         await transcript.load()
         await waitUntil { await sidecar.attached == 1 }
         return transcript
@@ -365,5 +392,119 @@ struct RemoteTranscriptApprovalTests {
         let line = TranscriptLine(id: "x", role: "user", text: "Hi", date: nil)
         #expect(line.approvals.isEmpty)
         #expect(line == TranscriptLine(id: "x", role: "user", text: "Hi", date: nil, approvals: []))
+    }
+
+    // MARK: Sending during an approval
+
+    @Test("a message sent while an approval waits stops the turn, then is sent, not queued; entries read interrupted")
+    func sendInterruptsThenSends() async {
+        let sidecar = ApprovalFakeSidecar(status: Self.running)
+        let transcript = await open(sidecar)
+        await sidecar.emit(.approvalRequested(Self.approval("a")), .approvalRequested(Self.approval("b")))
+        await waitUntil { entries(transcript).count == 2 }
+        await transcript.answerApproval("b", choice: .once)
+        #expect(state("b", in: transcript) == .sending(.once))
+
+        await transcript.send("Never mind, do this instead")
+
+        #expect(await sidecar.calls == ["stop", "send:Never mind, do this instead"])
+        #expect(state("a", in: transcript) == .resolved(.interrupted))
+        #expect(state("b", in: transcript) == .resolved(.interrupted))
+        #expect(transcript.sendError == nil)
+        let user = transcript.lines.first { $0.text == "Never mind, do this instead" }
+        #expect(user?.role == "user")
+        #expect(user?.isQueued == false)
+        #expect(await sidecar.answers.count == 1)
+    }
+
+    @Test("a stop that answers stream_not_active still sends the message")
+    func stopWithNoActiveTurn() async {
+        let sidecar = ApprovalFakeSidecar(status: Self.running)
+        await sidecar.setStop([.failure(.noActiveTurn)], finishingTurn: false)
+        let transcript = await open(sidecar, stopTimeout: .milliseconds(200))
+        await sidecar.emit(.approvalRequested(Self.approval("a")))
+        await waitUntil { entries(transcript).count == 1 }
+
+        await transcript.send("hello")
+
+        #expect(await sidecar.calls == ["stop", "send:hello"])
+        #expect(state("a", in: transcript) == .resolved(.interrupted))
+        #expect(transcript.sendError == nil)
+        await close(transcript, sidecar)
+    }
+
+    @Test("a stop that fails otherwise sets sendError, keeps the entries pending, and sends nothing")
+    func stopFailure() async {
+        let sidecar = ApprovalFakeSidecar(status: Self.running)
+        await sidecar.setStop([.failure(.hermesUnavailable)])
+        let transcript = await open(sidecar)
+        await sidecar.emit(.approvalRequested(Self.approval("a")), .approvalRequested(Self.approval("b")))
+        await waitUntil { entries(transcript).count == 2 }
+        await transcript.answerApproval("b", choice: .once)
+
+        await transcript.send("hello")
+
+        #expect(await sidecar.calls == ["stop"])
+        #expect(transcript.sendError == StopTurnError.hermesUnavailable.errorDescription)
+        #expect(state("a", in: transcript) == .pending)
+        #expect(state("b", in: transcript) == .sending(.once))
+        // Like the other send errors, the message stays in the transcript.
+        #expect(transcript.lines.last?.text == "hello")
+        await close(transcript, sidecar)
+    }
+
+    @Test("a stop whose turn never ends does not block the send past the timeout")
+    func stopTimesOut() async {
+        let sidecar = ApprovalFakeSidecar(status: Self.running)
+        await sidecar.setStop([], finishingTurn: false)
+        let transcript = await open(sidecar, stopTimeout: .milliseconds(150))
+        await sidecar.emit(.approvalRequested(Self.approval("a")))
+        await waitUntil { entries(transcript).count == 1 }
+
+        await transcript.send("hello")
+
+        #expect(await sidecar.calls == ["stop", "send:hello"])
+        #expect(state("a", in: transcript) == .resolved(.interrupted))
+        #expect(transcript.sendError == nil)
+        await close(transcript, sidecar)
+    }
+
+    @Test("a message with no approval waiting does not stop anything, and one after all were answered neither")
+    func sendWithoutApproval() async {
+        let sidecar = ApprovalFakeSidecar(status: Self.running)
+        let transcript = await open(sidecar)
+        await sidecar.emit(.approvalRequested(Self.approval("a")), .approvalResolved(requestID: "a", resolution: .denied))
+        await waitUntil { state("a", in: transcript) == .resolved(.denied) }
+
+        await transcript.send("hello")
+
+        #expect(await sidecar.calls == ["send:hello"])
+        #expect(state("a", in: transcript) == .resolved(.denied))
+        // The turn still runs: the message is queued behind it, as before.
+        #expect(transcript.lines.first { $0.text == "hello" }?.isQueued == true)
+        await close(transcript, sidecar)
+    }
+
+    @Test("an approval.resolved interrupted event is idempotent, before and after the local interruption")
+    func interruptedEventIsIdempotent() async {
+        let sidecar = ApprovalFakeSidecar(status: Self.running)
+        await sidecar.setStop([], finishingTurn: false)
+        let transcript = await open(sidecar, stopTimeout: .milliseconds(100))
+        await sidecar.emit(.approvalRequested(Self.approval("a")), .approvalRequested(Self.approval("b")))
+        await waitUntil { entries(transcript).count == 2 }
+        await sidecar.emit(.approvalResolved(requestID: "b", resolution: .interrupted))
+        await waitUntil { state("b", in: transcript) == .resolved(.interrupted) }
+
+        await transcript.send("hello")
+        await sidecar.emit(
+            .approvalResolved(requestID: "a", resolution: .interrupted),
+            .approvalResolved(requestID: "a", resolution: .interrupted),
+            .approvalRequested(Self.approval("a"))
+        )
+        await Task.yield()
+
+        #expect(entries(transcript).map(\.id) == ["a", "b"])
+        #expect(entries(transcript).allSatisfy { $0.state == .resolved(.interrupted) })
+        await close(transcript, sidecar)
     }
 }

@@ -14,9 +14,16 @@ public protocol TurnStreaming: Sendable {
     func attachStream(sessionID: String) async -> AsyncThrowingStream<SessionChatEvent, any Error>
     /// Answers the Approval the running turn waits on. Throws `ApprovalError`.
     func answerApproval(sessionID: String, requestID: String, choice: ApprovalChoice) async throws
+    /// Stops the running turn of the session. Throws `StopTurnError`; `noActiveTurn` means nothing runs.
+    func stopTurn(sessionID: String) async throws
 }
 
 extension TurnStreaming {
+    /// A conformer that cannot stop a turn reads as a sidecar older than the route.
+    public func stopTurn(sessionID: String) async throws {
+        throw StopTurnError.sidecarTooOld
+    }
+
     /// A conformer that cannot answer approvals reads as a sidecar older than the route.
     public func answerApproval(sessionID: String, requestID: String, choice: ApprovalChoice) async throws {
         throw ApprovalError.sidecarTooOld

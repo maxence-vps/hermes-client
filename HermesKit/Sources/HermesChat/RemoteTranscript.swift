@@ -141,6 +141,10 @@ public final class RemoteTranscript: Identifiable {
     /// After a dropped reply stream, the status check is tried once, then once more after each of these delays,
     /// so that a network not back yet right after the app returns to the foreground gets time.
     private let statusRetryDelays: [Duration]
+    /// The longest a message waits for the turn it stopped to end, so that a stuck stop never blocks the send.
+    private let stopTimeout: Duration
+    /// How often the wait for a stopped turn looks at the turn's status.
+    private let stopPollInterval: Duration
     /// Most times one reply attaches again after its stream dropped, so that a connection that keeps dropping
     /// does not loop.
     static let maxReattachments = 5
@@ -171,8 +175,12 @@ public final class RemoteTranscript: Identifiable {
         hidesCronPrompt: Bool = false,
         storedImages: StoredImageLoader? = nil,
         sidecar: (any TurnStreaming)? = nil,
-        statusRetryDelays: [Duration] = [.seconds(1), .seconds(3)]
+        statusRetryDelays: [Duration] = [.seconds(1), .seconds(3)],
+        stopTimeout: Duration = .seconds(10),
+        stopPollInterval: Duration = .milliseconds(250)
     ) {
+        self.stopTimeout = stopTimeout
+        self.stopPollInterval = stopPollInterval
         self.storedImages = storedImages
         self.statusRetryDelays = statusRetryDelays
         self.sessionID = sessionID
@@ -515,10 +523,28 @@ public final class RemoteTranscript: Identifiable {
     /// appears at once. If a reply is still streaming, the message is sent and marked as queued until
     /// the instance begins replying. A message with neither text nor images is ignored. Images past
     /// `maxImagesPerMessage` are dropped.
+    ///
+    /// While an Approval is waiting for an answer the turn cannot end, so a message queued behind it would be
+    /// stuck: the message interrupts the turn first (see `interruptPendingApprovals()`), then is sent as usual.
     public func send(_ text: String, images: [ImageAttachment] = []) async {
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let images = Array(images.prefix(Self.maxImagesPerMessage))
         guard !message.isEmpty || !images.isEmpty else { return }
+
+        let interruption = await interruptPendingApprovals()
+        if case .failed(let reason) = interruption {
+            // Same as a send error: the message stays in the transcript, with the error, and goes nowhere.
+            lines.append(
+                TranscriptLine(
+                    id: "local-user-\(UUID().uuidString)", role: "user", text: message, date: Date(),
+                    images: images.map { .attached($0) }
+                )
+            )
+            hasSent = true
+            sendError = reason
+            return
+        }
+        if case .cancelled = interruption { return }
 
         let userLineID = "local-user-\(UUID().uuidString)"
         let wasSending = isSending
@@ -975,6 +1001,70 @@ public final class RemoteTranscript: Identifiable {
         } else {
             setApproval(requestID, to: .resolved(resolution))
         }
+    }
+
+    /// How `interruptPendingApprovals()` went.
+    private enum Interruption {
+        /// No Approval was waiting, or there is no sidecar to stop anything: nothing was done.
+        case notNeeded
+        /// The turn was stopped (or none ran) and the entries read interrupted.
+        case interrupted
+        /// The stop failed: the entries are back as they were. `reason` is the error to show.
+        case failed(reason: String)
+        /// The caller was cancelled: the entries are back as they were.
+        case cancelled
+    }
+
+    /// When an Approval of the active turn still waits (pending, being sent, or failed), marks it interrupted,
+    /// stops the turn through the sidecar and waits for the turn to end, for `stopTimeout` at most. A `404
+    /// stream_not_active` means nothing runs: the entries stay interrupted and the message goes on. Any other
+    /// failure puts the entries back to what they were.
+    private func interruptPendingApprovals() async -> Interruption {
+        guard let sidecar else { return .notNeeded }
+        let waiting = lines.flatMap(\.approvals).filter { !$0.isResolved }
+        guard !waiting.isEmpty else { return .notNeeded }
+        for entry in waiting {
+            setApproval(entry.id, to: .resolved(.interrupted))
+        }
+        func restore() {
+            for entry in waiting {
+                finishApproval(entry.id, from: .resolved(.interrupted), to: entry.state)
+            }
+        }
+        do {
+            try await sidecar.stopTurn(sessionID: activeSessionID)
+        } catch is CancellationError {
+            restore()
+            return .cancelled
+        } catch StopTurnError.noActiveTurn, StopTurnError.runNotFound {
+            return .interrupted
+        } catch {
+            StreamDiagnostics.log("transcript \(activeSessionID): stop failed: \(StreamDiagnostics.describe(error))")
+            restore()
+            let reason = StopTurnError.from(error).errorDescription ?? "The agent's turn could not be stopped."
+            return .failed(reason: reason)
+        }
+        await waitForTurnEnd(sidecar)
+        return .interrupted
+    }
+
+    /// Waits until the followed turn finished, or the sidecar says no turn is active, or `stopTimeout` passed.
+    private func waitForTurnEnd(_ sidecar: any TurnStreaming) async {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: stopTimeout)
+        while clock.now < deadline {
+            if !isSending, attachTask == nil { return }
+            if let status = try? await sidecar.activeStreamStatus(sessionID: activeSessionID), !status.isActive {
+                return
+            }
+            if !isSending, attachTask == nil { return }
+            do {
+                try await Task.sleep(for: min(stopPollInterval, clock.now.duration(to: deadline)))
+            } catch {
+                return
+            }
+        }
+        StreamDiagnostics.log("transcript \(activeSessionID): the stopped turn did not end in time, sending anyway")
     }
 
     /// The turn ended: what the reply still waits on is over. An answer on its way counts as given; anything
