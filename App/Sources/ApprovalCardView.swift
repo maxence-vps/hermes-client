@@ -130,6 +130,7 @@ struct ApprovalCardView: View {
             case .denied: ("xmark.shield", .red, "Denied")
             case .expired: ("clock.badge.xmark", .secondary, "Expired: no answer in time")
             case .elsewhere: ("person.2", .secondary, "Already answered on another device")
+            case .interrupted: ("stop.circle", .secondary, "Interrupted by your message")
             }
         return VStack(alignment: .leading, spacing: 4) {
             Label(text, systemImage: icon)

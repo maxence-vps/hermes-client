@@ -286,6 +286,14 @@ private extension ChatView {
                 }
             }
 
+            // Sending while an approval waits stops the turn first: say so before the user does it.
+            if hasPendingApproval {
+                ComposerStatus {
+                    Text("Sending a message will stop the agent's turn")
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             if let failure = voice?.failure {
                 DictationNotice(error: failure) { voice?.tapMicrophone() }
             }
@@ -329,6 +337,12 @@ private extension ChatView {
 
     var canSend: Bool {
         !pending.isEmpty || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// `true` while an approval of the conversation waits for an answer (pending, being sent, or failed): a
+    /// message sent now interrupts the turn (see `RemoteTranscript.send`).
+    var hasPendingApproval: Bool {
+        transcript.lines.contains { line in line.approvals.contains { !$0.isResolved } }
     }
 
     /// `base` followed by `dictated`, with a space between when `base` does not end with whitespace.
