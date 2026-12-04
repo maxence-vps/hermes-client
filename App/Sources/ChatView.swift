@@ -67,7 +67,12 @@ struct ChatView: View {
                                     NoticeRow(label: notice, details: line.text)
                                 }
                             } else {
-                                MessageRow(line: line, storedImages: transcript.storedImages)
+                                MessageRow(
+                                    line: line, storedImages: transcript.storedImages,
+                                    onAnswerApproval: { requestID, choice in
+                                        Task { await transcript.answerApproval(requestID, choice: choice) }
+                                    }
+                                )
                             }
                         }
                         // Side padding and column width on each row, not on the stack: every row then spans the
@@ -202,6 +207,13 @@ struct ChatView: View {
                     scrollToEnd(animation: nil)
                 }
             }
+            // An approval card makes the reply taller as well.
+            .onChange(of: transcript.lines.last?.approvals.count) { _, _ in
+                if transcript.isSending, isAtBottom || endRetries > 0 {
+                    endRetries = max(endRetries, 1)
+                    scrollToEnd(animation: nil)
+                }
+            }
             // The lines scroll beneath the composer.
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 composerArea
@@ -274,6 +286,14 @@ private extension ChatView {
                 }
             }
 
+            // Sending while an approval waits stops the turn first: say so before the user does it.
+            if hasPendingApproval {
+                ComposerStatus {
+                    Text("Sending a message will stop the agent's turn")
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             if let failure = voice?.failure {
                 DictationNotice(error: failure) { voice?.tapMicrophone() }
             }
@@ -317,6 +337,12 @@ private extension ChatView {
 
     var canSend: Bool {
         !pending.isEmpty || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// `true` while an approval of the conversation waits for an answer (pending, being sent, or failed): a
+    /// message sent now interrupts the turn (see `RemoteTranscript.send`).
+    var hasPendingApproval: Bool {
+        transcript.lines.contains { line in line.approvals.contains { !$0.isResolved } }
     }
 
     /// `base` followed by `dictated`, with a space between when `base` does not end with whitespace.
@@ -491,6 +517,8 @@ struct MessageRow: View {
     let line: TranscriptLine
     /// Loads the images a stored message names, `nil` without a sidecar.
     var storedImages: StoredImageLoader?
+    /// Answers the approval `requestID` with a choice. Only the cards of a reply that has approvals use it.
+    var onAnswerApproval: ((String, ApprovalChoice) -> Void)?
 
     private var isUser: Bool { line.role == "user" }
 
@@ -528,6 +556,13 @@ struct MessageRow: View {
                 if !line.steps.isEmpty {
                     ActivityView(steps: line.steps)
                         .padding(.bottom, line.text.isEmpty ? 0 : 18)
+                }
+                // Where the tool is blocked: one card per approval, answered separately.
+                ForEach(line.approvals) { entry in
+                    ApprovalCardView(entry: entry) { choice in
+                        onAnswerApproval?(entry.id, choice)
+                    }
+                    .padding(.bottom, line.text.isEmpty ? 0 : 12)
                 }
                 images
                 MarkdownView(source: preview ?? line.text)
