@@ -44,3 +44,11 @@ One execution of a **Scheduled Task**, which may end with a message. The Run of 
 
 ### Device
 An iPhone, iPad or Mac on which notifications are turned on in the app. It is told when a reply ends or a **Run** ends with a message.
+
+## Approval Concepts
+
+### Approval
+A command the agent wants to run that Hermes holds until the user allows or refuses it. It belongs to the running turn and shows as a card in the conversation, where the tool is blocked. Each Approval has its own request id: a replayed stream or a second device shows the same one, and several in one turn are answered one by one (no approve-all). It ends as allowed, denied, expired (nobody answered in time) or answered elsewhere (another device or the dashboard). The command is free text Hermes has redacted, not always a shell command. Avoid: permission, confirmation, prompt.
+
+### Approval choice
+What the user answers to an Approval: **once** (allow this command), **session** (allow it for the rest of the session), **always** (allow it permanently: Hermes keeps it in its allowlist, and only editing its `config.yaml` undoes it) or **deny**. An Approval offers the choices Hermes lists for it and the app shows no other. Avoid: option, action.

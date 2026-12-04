@@ -1,0 +1,23 @@
+event: run.started
+data: {"event":"run.started","run_id":"run_1","timestamp":1790000000.0}
+
+event: tool.started
+data: {"tool_name":"terminal","preview":"rm -rf build","args":{"command":"rm -rf build"}}
+
+event: approval.request
+data: {"event":"approval.request","run_id":"run_1","timestamp":1790000001.0,"message_id":"msg_1","execution_generation":3,"request_id":"appr_1","command":"rm -rf build","description":"recursive delete","timeout_s":300,"allow_session":true,"allow_permanent":true,"choices":["once","session","always","deny"]}
+
+: keepalive
+
+event: approval.request
+data: {"event":"approval.request","run_id":"run_1","message_id":"msg_1","execution_generation":3,"request_id":"appr_2","command":"Edit /Users/me/notes.md","description":"editor diff","edit":{"path":"/Users/me/notes.md","diff":"@@ -1 +1 @@"},"choices":["once","teleport","deny"]}
+
+event: approval.resolved
+data: {"request_id":"appr_1","resolution":"allowed","choice":"session","run_id":"run_1","message_id":"msg_1"}
+
+event: approval.resolved
+data: {"request_id":"appr_2","resolution":"expired","run_id":"run_1","message_id":"msg_1"}
+
+event: done
+data: {}
+

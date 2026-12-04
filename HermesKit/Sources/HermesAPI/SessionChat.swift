@@ -17,6 +17,11 @@ public enum SessionChatEvent: Sendable, Equatable {
     case toolFinished(name: String, preview: String?, failed: Bool)
     /// A piece of the model's reasoning (`tool.progress` on the `_thinking` pseudo tool).
     case thinking(String)
+    /// Hermes holds a command until the user answers (`approval.request`). A replayed stream sends it again:
+    /// the same `request_id` is the same Approval.
+    case approvalRequested(Approval)
+    /// The sidecar says an Approval ended (`approval.resolved`): answered here or elsewhere, or expired.
+    case approvalResolved(requestID: String, resolution: ApprovalResolution)
     /// The end of the turn (`done`), or the end of the response.
     case finished
 }
@@ -135,6 +140,14 @@ extension SessionChatEvent {
                   let delta = object["delta"] as? String, !delta.isEmpty
             else { return nil }
             self = .thinking(delta)
+        case "approval.request":
+            guard let approval = try? JSONDecoder().decode(Approval.self, from: Data(frame.data.utf8)) else { return nil }
+            self = .approvalRequested(approval)
+        case "approval.resolved":
+            guard let body = try? JSONDecoder().decode(ApprovalResolvedBody.self, from: Data(frame.data.utf8)),
+                  !body.requestID.isEmpty
+            else { return nil }
+            self = .approvalResolved(requestID: body.requestID, resolution: body.parsed)
         default:
             return nil
         }

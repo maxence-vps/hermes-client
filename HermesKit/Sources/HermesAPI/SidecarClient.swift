@@ -18,17 +18,33 @@ public struct SidecarStreamStatus: Sendable, Equatable, Decodable {
     public let messageID: String?
     /// When the running turn started, as the sidecar wrote it, or `nil`.
     public let startedAt: String?
+    /// The Approval the running turn waits on, or `nil`: none pending, or a sidecar older than approvals.
+    public let pendingApproval: Approval?
 
-    public init(isActive: Bool, messageID: String? = nil, startedAt: String? = nil) {
+    public init(
+        isActive: Bool, messageID: String? = nil, startedAt: String? = nil, pendingApproval: Approval? = nil
+    ) {
         self.isActive = isActive
         self.messageID = messageID
         self.startedAt = startedAt
+        self.pendingApproval = pendingApproval
     }
 
     enum CodingKeys: String, CodingKey {
         case isActive = "is_active"
         case messageID = "message_id"
         case startedAt = "started_at"
+        case pendingApproval = "pending_approval"
+    }
+
+    /// `pending_approval` is optional and tolerant: one the app cannot read leaves the status without it
+    /// rather than failing the whole check.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        isActive = try container.decode(Bool.self, forKey: .isActive)
+        messageID = try container.decodeIfPresent(String.self, forKey: .messageID)
+        startedAt = try container.decodeIfPresent(String.self, forKey: .startedAt)
+        pendingApproval = (try? container.decodeIfPresent(Approval.self, forKey: .pendingApproval)) ?? nil
     }
 }
 
@@ -167,6 +183,78 @@ public struct SidecarClient: Sendable {
             return client.makeRequest(
                 method: "GET", path: SidecarPaths.sessionStream(sessionID), accept: "text/event-stream"
             )
+        }
+    }
+
+    // MARK: Approvals
+
+    /// Answers the Approval a turn waits on, from `POST {sidecar}/sessions/{id}/approval` with
+    /// `{"request_id", "choice"}`. The sidecar finds the run and forwards the choice to Hermes without
+    /// checking it. Succeeds also when Hermes says the request was already resolved (`200`).
+    ///
+    /// Throws `ApprovalError`: `alreadyResolved` (`409`), `notActive` (`404`), `hermesUnavailable`,
+    /// `sidecarTooOld` (a `404` without a code). Cancellation throws `CancellationError`. The request is never
+    /// retried automatically.
+    public func answerApproval(sessionID: String, requestID: String, choice: ApprovalChoice) async throws {
+        do {
+            try HermesClient.checkPathSegment(sessionID)
+            var request = client.makeRequest(
+                method: "POST", path: SidecarPaths.sessionApproval(sessionID), accept: "application/json"
+            )
+            request.httpBody = try JSONEncoder().encode(ApprovalAnswerBody(requestID: requestID, choice: choice))
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            let (data, response) = try await client.sessionForSidecar.data(for: request)
+            guard let http = response as? HTTPURLResponse, http.url == request.url else {
+                throw ApprovalError.api(.invalidResponse)
+            }
+            guard (200..<300).contains(http.statusCode) else {
+                throw ApprovalError.from(status: http.statusCode, body: data)
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw ApprovalError.from(error)
+        }
+    }
+
+    private struct ApprovalAnswerBody: Encodable {
+        let requestID: String
+        let choice: ApprovalChoice
+
+        enum CodingKeys: String, CodingKey {
+            case requestID = "request_id"
+            case choice
+        }
+    }
+
+    /// Stops the running turn of a session, from `POST {sidecar}/sessions/{id}/stop` (no body, `200`
+    /// `{"status": "stopping"}`). The turn ends shortly after; a pending Approval of it then resolves as
+    /// `interrupted`. Succeeds as soon as the sidecar accepted the stop, not when the turn has ended.
+    ///
+    /// Throws `StopTurnError`: `noActiveTurn` (`404 stream_not_active`: nothing to stop), `runNotFound`,
+    /// `hermesUnavailable`, `sidecarTooOld`. Cancellation throws `CancellationError`. The request is never
+    /// retried automatically.
+    public func stopTurn(sessionID: String) async throws {
+        do {
+            try HermesClient.checkPathSegment(sessionID)
+            let request = client.makeRequest(
+                method: "POST", path: SidecarPaths.sessionStop(sessionID), accept: "application/json"
+            )
+            let (data, response) = try await client.sessionForSidecar.data(for: request)
+            guard let http = response as? HTTPURLResponse, http.url == request.url else {
+                throw StopTurnError.api(.invalidResponse)
+            }
+            guard (200..<300).contains(http.statusCode) else {
+                throw StopTurnError.from(status: http.statusCode, body: data)
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw StopTurnError.from(error)
         }
     }
 
@@ -617,9 +705,26 @@ public enum SidecarPaths {
     }
 
     /// Whether a turn runs in a session, `GET`:
-    /// `{"is_active": bool, "message_id": string | null, "started_at": string | null}`.
+    /// `{"is_active": bool, "message_id": string | null, "started_at": string | null, "pending_approval":
+    /// {"request_id", "command", "description", "choices"} | null}` (`pending_approval` is absent from a sidecar
+    /// older than approvals).
     public static func sessionStreamStatus(_ sessionID: String) -> String {
         "\(sessionStream(sessionID))/status"
+    }
+
+    /// The answer to the Approval a turn waits on, `POST` `{"request_id", "choice"}` (`once`, `session`,
+    /// `always` or `deny`): `200` also when Hermes had it resolved already. Errors are
+    /// `{"error": {"code", "message"}}`: `404 stream_not_active`, `404 run_not_found`, `409 approval_not_pending`,
+    /// `409 stale_generation`, `hermes_unavailable`; a sidecar older than the route answers `404` without a code.
+    public static func sessionApproval(_ sessionID: String) -> String {
+        "/sessions/\(sessionID)/approval"
+    }
+
+    /// Stops the running turn of a session: `POST`, no body. `200` `{"status": "stopping"}`. Errors are
+    /// `{"error": {"code", "message"}}`: `404 stream_not_active` (no active turn), `404 run_not_found`,
+    /// `hermes_unavailable`; a sidecar older than the route answers `404` without a code.
+    public static func sessionStop(_ sessionID: String) -> String {
+        "/sessions/\(sessionID)/stop"
     }
 
     /// One device registered for push notifications, by its APNs token in hex: `PUT`
