@@ -229,6 +229,35 @@ public struct SidecarClient: Sendable {
         }
     }
 
+    /// Stops the running turn of a session, from `POST {sidecar}/sessions/{id}/stop` (no body, `200`
+    /// `{"status": "stopping"}`). The turn ends shortly after; a pending Approval of it then resolves as
+    /// `interrupted`. Succeeds as soon as the sidecar accepted the stop, not when the turn has ended.
+    ///
+    /// Throws `StopTurnError`: `noActiveTurn` (`404 stream_not_active`: nothing to stop), `runNotFound`,
+    /// `hermesUnavailable`, `sidecarTooOld`. Cancellation throws `CancellationError`. The request is never
+    /// retried automatically.
+    public func stopTurn(sessionID: String) async throws {
+        do {
+            try HermesClient.checkPathSegment(sessionID)
+            let request = client.makeRequest(
+                method: "POST", path: SidecarPaths.sessionStop(sessionID), accept: "application/json"
+            )
+            let (data, response) = try await client.sessionForSidecar.data(for: request)
+            guard let http = response as? HTTPURLResponse, http.url == request.url else {
+                throw StopTurnError.api(.invalidResponse)
+            }
+            guard (200..<300).contains(http.statusCode) else {
+                throw StopTurnError.from(status: http.statusCode, body: data)
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw StopTurnError.from(error)
+        }
+    }
+
     // MARK: Projects
 
     /// Every project, sorted by name ignoring case, from `GET {sidecar}/projects`.
@@ -689,6 +718,13 @@ public enum SidecarPaths {
     /// `409 stale_generation`, `hermes_unavailable`; a sidecar older than the route answers `404` without a code.
     public static func sessionApproval(_ sessionID: String) -> String {
         "/sessions/\(sessionID)/approval"
+    }
+
+    /// Stops the running turn of a session: `POST`, no body. `200` `{"status": "stopping"}`. Errors are
+    /// `{"error": {"code", "message"}}`: `404 stream_not_active` (no active turn), `404 run_not_found`,
+    /// `hermes_unavailable`; a sidecar older than the route answers `404` without a code.
+    public static func sessionStop(_ sessionID: String) -> String {
+        "/sessions/\(sessionID)/stop"
     }
 
     /// One device registered for push notifications, by its APNs token in hex: `PUT`

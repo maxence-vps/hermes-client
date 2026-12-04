@@ -23,6 +23,8 @@ public enum ApprovalResolution: Sendable, Equatable {
     case expired
     /// Resolved from another device or the dashboard, or in a way the sidecar could not read.
     case elsewhere
+    /// The user sent a message while the Approval was pending: the turn was stopped (`interrupted`).
+    case interrupted
 }
 
 /// A command the agent wants to run that Hermes holds until the user answers: Hermes's `approval.request`
@@ -109,6 +111,7 @@ struct ApprovalResolvedBody: Decodable {
         case "allowed": .allowed(choice.flatMap(ApprovalChoice.init(rawValue:)))
         case "denied": .denied
         case "expired": .expired
+        case "interrupted": .interrupted
         default: .elsewhere
         }
     }
@@ -152,6 +155,62 @@ public enum ApprovalError: Error, Sendable, Equatable {
             return error
         }
         return .api(HermesAPIError.from(error))
+    }
+}
+
+/// Why stopping a turn failed. Same error body as the other sidecar routes; the codes the app handles get their
+/// own case, every other failure is a `HermesAPIError`.
+public enum StopTurnError: Error, Sendable, Equatable {
+    /// `404 stream_not_active`: no turn runs in the session. Nothing to stop, not a failure for the caller.
+    case noActiveTurn
+    /// `404 run_not_found`: the sidecar knows a turn, Hermes does not know its run.
+    case runNotFound
+    /// `hermes_unavailable`: the sidecar cannot reach Hermes.
+    case hermesUnavailable
+    /// `404` or `405` without an error code: a sidecar older than the stop route.
+    case sidecarTooOld
+    /// Any other failure: network, key, server error, unexpected response.
+    case api(HermesAPIError)
+
+    static func from(status: Int, body: Data) -> StopTurnError {
+        let code = SidecarErrorBody.code(in: body)
+        switch (status, code) {
+        case (404, "stream_not_active"):
+            return .noActiveTurn
+        case (404, "run_not_found"):
+            return .runNotFound
+        case (_, "hermes_unavailable"):
+            return .hermesUnavailable
+        case (404, nil), (405, nil):
+            return .sidecarTooOld
+        default:
+            return .api(HermesAPIError.from(status: status) ?? .invalidResponse)
+        }
+    }
+
+    /// Maps any error thrown by a stop: a `StopTurnError` stays as is, anything else becomes `.api`.
+    public static func from(_ error: any Error) -> StopTurnError {
+        if let error = error as? StopTurnError {
+            return error
+        }
+        return .api(HermesAPIError.from(error))
+    }
+}
+
+extension StopTurnError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .noActiveTurn:
+            "The agent has no running turn to stop."
+        case .runNotFound:
+            "Hermes no longer knows this turn."
+        case .hermesUnavailable:
+            "The sidecar cannot reach Hermes. Try again in a moment."
+        case .sidecarTooOld:
+            "Stopping a turn needs a newer sidecar. Update the sidecar of this instance."
+        case .api(let error):
+            error.errorDescription
+        }
     }
 }
 

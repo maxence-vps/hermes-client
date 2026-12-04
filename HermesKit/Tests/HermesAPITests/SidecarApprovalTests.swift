@@ -143,6 +143,7 @@ struct SidecarApprovalTests {
         #expect(resolved(#"{"request_id":"a","resolution":"allowed","choice":"warp"}"#) == .approvalResolved(requestID: "a", resolution: .allowed(nil)))
         #expect(resolved(#"{"request_id":"a","resolution":"denied","choice":"deny"}"#) == .approvalResolved(requestID: "a", resolution: .denied))
         #expect(resolved(#"{"request_id":"a","resolution":"elsewhere"}"#) == .approvalResolved(requestID: "a", resolution: .elsewhere))
+        #expect(resolved(#"{"request_id":"a","resolution":"interrupted"}"#) == .approvalResolved(requestID: "a", resolution: .interrupted))
         #expect(resolved(#"{"request_id":"a","resolution":"mystery"}"#) == .approvalResolved(requestID: "a", resolution: .elsewhere))
         #expect(resolved(#"{"resolution":"denied"}"#) == nil)
     }
@@ -287,6 +288,69 @@ struct SidecarApprovalTests {
         ApprovalURLProtocol.responder = { _ in ApprovalReply(status: 503, body: Data()) }
         await #expect(throws: ApprovalError.api(.http(status: 503))) {
             try await makeSidecar().answerApproval(sessionID: Self.sessionID, requestID: "r", choice: .once)
+        }
+        #expect(ApprovalURLProtocol.requests.count == 1)
+    }
+
+    // MARK: Stop
+
+    @Test("the stop path is /sessions/{id}/stop")
+    func stopPath() {
+        #expect(SidecarPaths.sessionStop("abc") == "/sessions/abc/stop")
+    }
+
+    @Test("stopping is an authenticated POST without a body to {sidecar}/sessions/{id}/stop")
+    func stopRequest() async throws {
+        ApprovalURLProtocol.responder = { _ in ApprovalReply(body: Data(#"{"status":"stopping"}"#.utf8)) }
+
+        try await makeSidecar().stopTurn(sessionID: Self.sessionID)
+
+        #expect(ApprovalURLProtocol.requests.count == 1)
+        let request = try #require(ApprovalURLProtocol.requests.first)
+        #expect(request.httpMethod == "POST")
+        #expect(request.url?.absoluteString == "https://hermes.example.test/sidecar/sessions/20261120_093000_a1b2c3/stop")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer test-key-123")
+        #expect(ApprovalURLProtocol.bodies.allSatisfy { $0.isEmpty })
+    }
+
+    @Test("each sidecar error of the stop route maps to its StopTurnError; stream_not_active is its own case")
+    func stopErrors() async throws {
+        let cases: [(ApprovalReply, StopTurnError)] = [
+            (error(404, "stream_not_active"), .noActiveTurn),
+            (error(404, "run_not_found"), .runNotFound),
+            (error(502, "hermes_unavailable"), .hermesUnavailable),
+            (error(503, "hermes_unavailable"), .hermesUnavailable),
+            (error(404, nil), .sidecarTooOld),
+            (error(405, nil), .sidecarTooOld),
+            (error(401, nil), .api(.unauthorized)),
+            (error(500, "boom"), .api(.http(status: 500))),
+        ]
+        for (reply, expected) in cases {
+            ApprovalURLProtocol.responder = { _ in reply }
+            await #expect(throws: expected) {
+                try await makeSidecar().stopTurn(sessionID: Self.sessionID)
+            }
+        }
+    }
+
+    @Test("a redirected stop is not a success, an id with a slash is never sent, and a stop is never retried")
+    func stopGuards() async throws {
+        ApprovalURLProtocol.responder = { _ in
+            ApprovalReply(responseURL: URL(string: "https://elsewhere.example.test/"))
+        }
+        await #expect(throws: StopTurnError.api(.invalidResponse)) {
+            try await makeSidecar().stopTurn(sessionID: Self.sessionID)
+        }
+
+        ApprovalURLProtocol.reset()
+        await #expect(throws: StopTurnError.api(.invalidResponse)) {
+            try await makeSidecar().stopTurn(sessionID: "a/b")
+        }
+        #expect(ApprovalURLProtocol.requests.isEmpty)
+
+        ApprovalURLProtocol.responder = { _ in ApprovalReply(status: 503, body: Data()) }
+        await #expect(throws: StopTurnError.api(.http(status: 503))) {
+            try await makeSidecar().stopTurn(sessionID: Self.sessionID)
         }
         #expect(ApprovalURLProtocol.requests.count == 1)
     }
